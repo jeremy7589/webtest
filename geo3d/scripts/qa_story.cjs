@@ -5,10 +5,12 @@ const fs = require('fs')
 const OUT = process.argv[2] || 'qa-out'
 const URL = process.argv[3] || 'http://127.0.0.1:8787/surat3d/index.html'
 const ONLY = process.argv[4] ? process.argv[4].split(',') : null
+const CH = process.argv[5] ? process.argv[5].split(',').map(Number) : null   // chapter indices to shoot
+const MOBILE = !!process.env.MOBILE
 fs.mkdirSync(OUT, { recursive: true })
 ;(async () => {
   const browser = await chromium.launch({ headless: true, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--no-sandbox'] })
-  const page = await browser.newPage({ viewport: { width: 1600, height: 1000 }, deviceScaleFactor: 1 })
+  const page = await browser.newPage(MOBILE ? { viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true } : { viewport: { width: 1600, height: 1000 }, deviceScaleFactor: 1 })
   const logs = []
   page.on('console', m => { const t = m.type(); if (t === 'error' || t === 'warning') logs.push(`[${t}] ${m.text().slice(0, 300)}`) })
   page.on('pageerror', e => logs.push(`[pageerror] ${e.message}`))
@@ -25,6 +27,7 @@ fs.mkdirSync(OUT, { recursive: true })
   const flush = () => fs.writeFileSync(`${OUT}/log.txt`, logs.join('\n'))
   process.on('exit', flush)
   if (want('story')) for (let i = 0; i < n; i++) {
+    if (CH && !CH.includes(i)) continue
     const id = await page.evaluate((i) => { app.story.go(i); return app.story.chapters[i].id }, i)
     await shot(`story-${String(i).padStart(2, '0')}-${id}`, i === 6 ? 7000 : 3500)
   }

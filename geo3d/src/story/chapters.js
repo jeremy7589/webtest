@@ -1,9 +1,11 @@
 // Chapters of "Surat Underground". Each chapter is a full scene state plus words.
-// Numbers come from OGIA's public story map (October 2025), the UWIR 2025 release, and the packed
-// snapshots of OGIA's public ArcGIS layers (counts recomputed from the data itself).
-import { stackedAreaChart, barChart, drawdownChart } from '../ui/charts.js'
-import { OP_COLORS, HOLDER_COLORS, BASIN_COLORS } from '../scene/overlays.js'
-import { MODE } from '../scene/material.js'
+// Numbers come from OGIA's public story map (October 2025), the UWIR 2025 and its release (DLGWV,
+// October 2025 to March 2026), and the packed snapshots of OGIA's public ArcGIS layers (counts
+// recomputed from the data itself). Copy follows museum label rules: one idea per card, a bold
+// lead sentence, short body, one chart, every figure traceable to its source line.
+import { stackedAreaChart, barChart, drawdownChart, fmtPct } from '../ui/charts.js'
+import { HOLDER_COLORS, BASIN_COLORS, CAT_COLORS } from '../scene/overlays.js'
+import { HYDRO } from '../data/formations.js'
 
 const OGIA = 'https://www.ogia.water.qld.gov.au/'
 const TOOLS = {
@@ -14,110 +16,131 @@ const TOOLS = {
   storymap: 'https://storymaps.arcgis.com/stories/1882a506465342e3b8ae687135f1ccb8',
   uwir: 'https://www.ogia.water.qld.gov.au/surat-cma',
 }
-const fmt = (v) => Math.round(v).toLocaleString('en-AU')
 const base = { layers: 'all', palette: 'formation', exag: 12, explode: 0, contour: 0, section: null, xray: false, terrain: true, grid: false,
   overlays: { cma: true, towns: true, tenures: false, mines: false, mineLabels: false, basins: false, rivers: false, highways: false, csg: false, wu: false, reg: false }, csgYear: 9999, showPlanned: false, regAffectedOnly: true, probe: null }
 const S = (o) => ({ ...base, ...o, overlays: { ...base.overlays, ...(o.overlays || {}) } })
 
+// keys (small colour legends under the chart)
+const KEY_HYDRO = [
+  { color: HYDRO.regional.color, label: 'regional aquifer' }, { color: HYDRO.partial.color, label: 'partial aquifer' },
+  { color: HYDRO.tight.color, label: 'aquitard' }, { color: HYDRO.coal.color, label: 'coal measures' }, { color: HYDRO.cover.color, label: 'young cover' },
+]
+const KEY_BASIN = [{ color: BASIN_COLORS[0], label: 'Surat Basin well' }, { color: BASIN_COLORS[1], label: 'Bowen Basin well' }]
+const OPERATOR = { SANTOS: ['Santos', 'Santos (GLNG)'], ORIGIN: ['Origin', 'Origin Energy (APLNG)'], QGC: ['QGC', 'QGC (Shell)'], ARROW: ['Arrow', 'Arrow Energy'], SENEX: ['Senex', 'Senex Energy'] }
+
 export const CHAPTERS = [
   {
     id: 'cover', kicker: 'Surat Cumulative Management Area · Queensland', title: 'Beneath the Surat',
-    body: `<p>Under the farms, towns and gas fields of southern Queensland lies one of the most studied groundwater systems in the world. This is a journey down through it: twenty-one layers of rock, the water they hold, the wells that reach them, and the people whose job is to watch.</p><p class="muted">Built from public OGIA data. Use the arrows, swipe, or press →. Every view can be explored freely.</p>`,
+    body: `<p class="lead">Under the farms, towns and gas fields of southern Queensland lies one of the most closely watched groundwater systems in the world.</p><p>This is a journey down through it: twenty-one layers of rock, the water they hold, the wells that reach it, and the people whose job is to watch.</p><p class="muted">Thirteen short chapters, about five minutes. Use the arrows, swipe, or press →. Any view can be explored freely.</p>`,
     state: S({ overlays: { cma: true, towns: true, rivers: true } }), camera: { preset: 'cover' }, duration: 14,
     cta: [{ label: 'Begin the story', primary: true, action: (app, eng) => eng.next() }, { label: 'Explore freely', action: (app) => app.enterExplore() }],
+    source: 'Built from public OGIA data: the 2017 geological model and the layers behind the Surat CMA story map (2025)',
   },
   {
     id: 'cma', kicker: 'Chapter 1', title: 'One area, watched independently',
-    body: `<p>Where coal seam gas and coal mining overlap, their effects on groundwater overlap too. In 2011 Queensland declared the <b>Surat Cumulative Management Area</b>, the only one of its kind in the state, so those combined effects could be assessed by one independent office rather than mine by mine and field by field.</p><p>Every three years the Office of Groundwater Impact Assessment publishes an <b>Underground Water Impact Report</b>: 2012, 2016, 2019, 2021 and now 2025.</p>`,
-    stats: [{ value: 2011, label: 'CMA declared', fmt: 'year' }, { value: 5, label: 'impact reports so far' }, { value: 3, label: 'year review cycle' }],
+    body: `<p class="lead">Where gas fields and coal mines overlap, their effects on groundwater overlap too.</p><p>So in 2011 Queensland declared the <b>Surat Cumulative Management Area</b>, roughly 400 by 600 kilometres, and gave one independent office the job of assessing those combined effects: the Office of Groundwater Impact Assessment, <b>OGIA</b>.</p><p>Its <b>Underground Water Impact Report</b> says what is predicted, what must be monitored and who must fix what. Reports so far: 2012, 2016, 2019, 2021 and 2025.</p>`,
+    stats: [{ value: 2011, label: 'area declared' }, { value: 5, label: 'impact reports so far' }, { value: 21, label: 'rock layers in the model' }],
     statFormat: (v) => String(Math.round(v)),
     state: S({ overlays: { cma: true, towns: true, rivers: true, highways: true } }), camera: { preset: 'top' }, duration: 20,
     source: 'OGIA, Surat CMA story map (October 2025); Water Act 2000',
   },
   {
     id: 'basins', kicker: 'Chapter 2', title: 'Three basins, stacked like pages',
-    body: `<p>The ground here is built from three sedimentary basins laid one on another over 250 million years. The deep <b>Bowen Basin</b> holds Permian coal measures. The <b>Surat Basin</b> rests on top of it with the Jurassic coal seams and sandstones of the Great Artesian Basin. To the east, the <b>Clarence-Moreton Basin</b> continues the same layers. Over everything lies a thin skin of young alluvium and basalt.</p>`,
+    body: `<p class="lead">The ground here is three sedimentary basins laid one on another over roughly 300 million years.</p><p>The deep <b>Bowen Basin</b> holds Permian coal. The <b>Surat Basin</b> rests on it, with the Jurassic coal seams and the sandstones of the Great Artesian Basin. To the east the <b>Clarence-Moreton Basin</b> continues the same layers. Over everything lies a thin skin of young alluvium and basalt.</p><p>Watch the twenty-one layers settle into place.</p>`,
+    key: [{ color: 'rgba(25,179,166,1)', label: 'Surat Basin', shape: 'line' }, { color: 'rgba(232,163,61,1)', label: 'Bowen Basin', shape: 'line' }],
     state: S({ overlays: { cma: true, towns: true, basins: true } }), camera: { preset: 'overview' }, duration: 20,
     animate: (app) => app.assemble(1800),
-    source: 'OGIA 2017 geological model (21 units, 250 m grid); GSQ basin framework',
+    source: 'OGIA 2017 geological model (21 units, 250 m grid); Geological Survey of Queensland basin outlines',
   },
   {
-    id: 'aquifers', kicker: 'Chapter 3', title: 'Aquifers, and the layers that hold them apart',
-    body: `<p>Sandstones such as the <b>Precipice</b>, <b>Hutton</b>, <b>Gubberamunda</b> and <b>Mooga</b> are aquifers: water moves through them and bores draw from them. Between them lie aquitards, mudstones and siltstones that slow water down and keep pressure in. The <b>Wallumbilla Formation</b> seals the whole Great Artesian Basin from above.</p><p>Colour here shows each layer's role rather than its name.</p>`,
-    state: S({ palette: 'hydro', explode: 22, overlays: { cma: false, towns: false } }), camera: { preset: 'explode' }, duration: 22,
-    source: 'OGIA hydrostratigraphic classes (UWIR 2021 and 2025)',
+    id: 'aquifers', kicker: 'Chapter 3', title: 'Aquifers and aquitards',
+    body: `<p class="lead">Some layers carry water. Others hold it back.</p><p>Sandstones such as the <b>Precipice</b>, <b>Hutton</b>, <b>Gubberamunda</b> and <b>Mooga</b> are aquifers: water moves through them and bores draw from them. Between them lie aquitards, mudstones and siltstones that slow water down and keep pressure in. The <b>Wallumbilla Formation</b> seals the Great Artesian Basin from above.</p><p>Here each layer is coloured by its role rather than its name.</p>`,
+    key: KEY_HYDRO,
+    state: S({ palette: 'hydro', explode: 16, overlays: { cma: false, towns: false } }), camera: { preset: 'explode' }, duration: 22,
+    source: 'OGIA hydrostratigraphy (UWIR 2021 and 2025)',
   },
   {
     id: 'coal', kicker: 'Chapter 4', title: 'The coal seams',
-    body: `<p>Coal seam gas is held in thin coal seams by the pressure of the water around them. To release it, that water is pumped out. In the Surat Basin the target is the <b>Walloon Coal Measures</b>, typically 200 to 1,000 metres below the surface; in the Bowen Basin, the deeper <b>Bandanna Formation</b>.</p><p>Here the two coal-bearing formations are shown alone, pulled apart so their shapes can be read.</p>`,
-    state: S({ layers: [10, 20], explode: 30, overlays: { cma: true, towns: true } }), camera: { preset: 'coal' }, duration: 20,
-    source: 'OGIA, Surat CMA story map (October 2025)',
+    body: `<p class="lead">Coal seam gas is held in the coal by the pressure of the water around it.</p><p>To release the gas, that water is pumped out. In the Surat Basin the target is the <b>Walloon Coal Measures</b>, which gas wells reach 200 to 1,000 metres down. In the Bowen Basin it is the deeper <b>Bandanna Formation</b>.</p><p>The two coal-bearing formations are shown alone and lifted apart so their shapes can be read.</p>`,
+    key: [{ color: '#f4a261', label: 'Walloon Coal Measures (Surat Basin)', shape: 'sq' }, { color: '#e63946', label: 'Bandanna Formation (Bowen Basin)', shape: 'sq' }],
+    state: S({ layers: [10, 20], palette: 'coal', explode: 18, overlays: { cma: true, towns: true } }), camera: { preset: 'coal' }, duration: 20,
+    source: 'OGIA, Surat CMA story map (October 2025); OGIA 2017 geological model',
   },
   {
     id: 'tenures', kicker: 'Chapter 5', title: 'Who works the ground',
-    body: `<p>Coal seam gas tenures cover about <b>14,000 square kilometres</b>, held mainly by five operators: QGC, Santos, Origin, Arrow and Senex. Conventional oil and gas has been produced here since 1967 and is small by comparison.</p><p>Seven open-cut coal mines exist or are proposed in the Surat Basin, including New Acland, Cameby Downs, Kogan Creek and Commodore. Their pits reach below the water table, so the small seepage into them is pumped out from in-pit sumps.</p>`,
-    figure: (app) => { const w = app.data.agg.csgWellsByOperator; const ops = app.data.lookups.operators; const items = ops.slice(0, 5).map((o, i) => ({ label: HOLDER_COLORS[o] ? o : ({ SANTOS: 'Santos', ORIGIN: 'Origin', QGC: 'QGC', ARROW: 'Arrow', SENEX: 'Senex' })[o], value: w[o].existing, color: OP_COLORS[i] })); return barChart({ items, unit: 'existing wells' }) },
+    body: `<p class="lead">Five companies run nearly all of the gas fields.</p><p>Coal seam gas tenures cover about <b>14,000 square kilometres</b>, held mainly by QGC, Santos, Origin, Arrow and Senex. Conventional oil and gas, produced here since 1967, is small by comparison.</p><p>Seven open-cut coal mines operate or are proposed in the Surat Basin, among them New Acland, Cameby Downs, Kogan Creek and Commodore. Their pits reach below the water table, so the seepage into them is pumped out.</p>`,
+    figure: (app) => { const w = app.data.agg.csgWellsByOperator; const items = Object.keys(OPERATOR).map((o) => ({ label: OPERATOR[o][0], value: w[o] ? w[o].existing : 0, color: HOLDER_COLORS[OPERATOR[o][1]] })).sort((a, b) => b.value - a.value); return barChart({ items, unit: 'existing CSG wells by operator (2025)', labelWidth: 70 }) },
+    key: [{ color: 'rgba(255,99,71,0.9)', label: 'operating coal mine', shape: 'sq' }, { color: 'rgba(255,171,64,0.8)', label: 'proposed mine', shape: 'sq' }],
     state: S({ overlays: { cma: true, towns: true, tenures: true, mines: true, mineLabels: true } }), camera: { preset: 'top' }, duration: 22,
-    source: 'OGIA petroleum and gas tenure (UWIR 2025) and mining tenure layers, October 2025',
+    source: 'OGIA petroleum and gas tenure (UWIR 2025) and mining tenure layers, October 2025; story map',
   },
   {
     id: 'wells', kicker: 'Chapter 6', title: 'Thirty years of wells',
-    body: `<p>The first coal seam gas wells were drilled in the 1990s. Development accelerated after 2013 when the export gas plants at Gladstone were built. By the end of 2024 about <b>11,800 wells</b> had produced, and operators plan roughly <b>10,000 more</b>, taking the total to about <b>21,000 by 2060</b>.</p><p>Watch them appear, year by year. Hollow rings are wells still to be drilled.</p>`,
-    figure: (app) => { const a = app.data.agg.csgWellsCumulative; return stackedAreaChart({ years: a.years, series: [{ name: 'Surat Basin', color: BASIN_COLORS[0], values: a.surat }, { name: 'Bowen Basin', color: BASIN_COLORS[1], values: a.bowen }], unit: 'producing wells', bars: true, markYear: 2024 }) },
+    body: `<p class="lead">Coal seam gas has been produced here since the mid 1990s.</p><p>Development took off after 2013, when the export gas plants at Gladstone were built. Around <b>11,000 wells</b> now produce gas and water, and operators plan roughly <b>10,000 more</b>: about <b>21,000 by 2060</b>.</p><p>Watch them appear, year by year. Hollow rings are wells still to be drilled.</p>`,
+    figure: (app) => { const a = app.data.agg.csgWellsCumulative; return stackedAreaChart({ years: a.years, series: [{ name: 'Surat Basin', color: BASIN_COLORS[0], values: a.surat }, { name: 'Bowen Basin', color: BASIN_COLORS[1], values: a.bowen }], unit: 'wells in production, cumulative', bars: true, markYear: 2024 }) },
+    key: [...KEY_BASIN, { color: '#cfd8e6', label: 'planned well', shape: 'hollow' }],
     state: S({ overlays: { cma: true, towns: true, csg: true }, csgYear: 1995, csgStyle: 'basin' }), camera: { preset: 'gasfields' }, duration: 26,
     animate: (app, eng) => app.timelapse(1995, 2025, 11000, () => { app.overlays.setShowPlanned(true) }),
-    source: 'OGIA CSG production and plan layer (UWIR 2025), well counts recomputed from the layer',
+    source: 'OGIA CSG production and plan layer (UWIR 2025), counts recomputed from the layer; DLGWV release, October 2025',
   },
   {
-    id: 'water', kicker: 'Chapter 7', title: 'The water that comes with the gas',
-    body: `<p>Depressurising coal seams means lifting water to the surface. Extraction climbed to a peak of about <b>63,000 megalitres</b> in 2015 and has settled near <b>53,000 megalitres a year</b>: around 44,000 from the Surat Basin and 9,000 from the Bowen Basin. Since 1995 the industry has produced about <b>785,000 megalitres</b> in total.</p><p>Most of it is treated and reused for irrigation, towns and industry, or injected back into the deep Precipice Sandstone.</p>`,
-    figure: (app) => { const a = app.data.agg.csgVolumeByYear; return stackedAreaChart({ years: a.years.slice(0, -1), series: [{ name: 'Surat Basin', color: BASIN_COLORS[0], values: a.surat.slice(0, -1) }, { name: 'Bowen Basin', color: BASIN_COLORS[1], values: a.bowen.slice(0, -1) }], unit: 'ML per year' }) },
+    id: 'water', kicker: 'Chapter 7', title: 'Water comes with the gas',
+    body: `<p class="lead">Taking the pressure off the coal means lifting water to the surface.</p><p>Extraction peaked in the mid 2010s and has settled near <b>53,000 megalitres a year</b>: about 44,000 from the Surat Basin and 9,000 from the Bowen Basin, roughly 21,000 Olympic pools. Since 1995 the industry has produced about <b>785,000 megalitres</b>.</p><p>Most is treated and reused for irrigation, towns and industry. About 4,500 megalitres a year is injected back into the deep Precipice Sandstone.</p>`,
+    figure: (app) => { const a = app.data.agg.csgVolumeByYear; return stackedAreaChart({ years: a.years.slice(0, -1), series: [{ name: 'Surat Basin', color: BASIN_COLORS[0], values: a.surat.slice(0, -1) }, { name: 'Bowen Basin', color: BASIN_COLORS[1], values: a.bowen.slice(0, -1) }], unit: 'ML of water per year' }) },
     stats: [{ value: 53396, label: 'ML extracted in 2024' }, { value: 785311, label: 'ML since 1995' }],
+    key: KEY_BASIN,
     state: S({ overlays: { cma: true, towns: true, csg: true }, csgStyle: 'basin' }), camera: { preset: 'gasfields' }, duration: 22,
-    source: 'OGIA CSG production layer, annual volumes summed by basin (2025 is a partial year)',
+    source: 'OGIA CSG production layer, annual volumes summed by basin; reinjection and reuse from UWIR 2025',
   },
   {
     id: 'users', kicker: 'Chapter 8', title: "Everyone else's water",
-    body: `<p>About <b>31,000 water supply bores</b> draw on the same ground: stock and domestic bores on nearly every property, town supplies, and the high-yield irrigation bores of the Darling Downs. By volume, the <b>Condamine Alluvium</b> and the <b>Main Range Volcanics</b> basalts near Toowoomba carry the biggest share, followed by the Hutton and Gubberamunda sandstones.</p>`,
-    figure: (app) => { const m = app.data.agg.wuMLByFormation; const items = Object.entries(m).sort((a, b) => b[1] - a[1]).slice(0, 7).map(([k, v]) => ({ label: k.replace(' Formation', ' Fm').replace('Sandstone', 'Sst'), value: v, color: '#4cc9f0' })); return barChart({ items, unit: 'ML on record' }) },
+    body: `<p class="lead">About 31,000 water supply bores draw on the same ground.</p><p>Most are stock and domestic bores on farms, alongside town supplies and the high-yield irrigation bores of the Darling Downs. Together they take around <b>58,000 megalitres a year</b>, more than the gas industry does.</p><p>By volume, the <b>Condamine Alluvium</b> and the <b>Main Range Volcanics</b> basalts near Toowoomba carry the biggest share, then the Hutton and Gubberamunda sandstones of the Great Artesian Basin.</p>`,
+    figure: (app) => { const m = app.data.agg.wuMLByFormation; const total = Object.values(m).reduce((s, v) => s + v, 0) || 1; const items = Object.entries(m).sort((a, b) => b[1] - a[1]).slice(0, 7).map(([k, v]) => ({ label: k.replace(' Formation', ' Fm').replace('Sandstone', 'Sst'), value: v / total * 100, color: '#4cc9f0' })); return barChart({ items, unit: 'share of all recorded use, by source aquifer', format: fmtPct, maxValue: 100 }) },
     stats: [{ value: 30981, label: 'water supply bores' }],
+    key: [{ color: '#4cc9f0', label: 'water supply bore' }],
     state: S({ overlays: { cma: true, towns: true, wu: true } }), camera: { preset: 'condamine' }, duration: 22,
-    source: 'OGIA water use bore summary layer (November 2025); OGIA story map',
+    source: 'OGIA water use bore summary layer (November 2025), shares from the recorded volumes; annual take from the story map',
   },
   {
     id: 'pressure', kicker: 'Chapter 9', title: 'Pressure travels',
-    body: `<p>Lowering pressure in the coal seams slowly draws down pressure in the layers above and below. The aquitards delay it by years to decades, which is why effects reach the <b>Springbok Sandstone</b> above and the <b>Hutton Sandstone</b> below long after pumping begins.</p><p>OGIA's regional groundwater model predicts that, over the life of the industry, water levels in about <b>744 bores</b> will fall more than the trigger thresholds (five metres in rock aquifers, two in alluvium). <b>77</b> of them are expected to be affected within three years.</p>`,
-    state: S({ section: { mode: 'slice', azimuth: 90, through: 'chinchilla' }, overlays: { cma: false, towns: true } }), camera: { preset: 'pressure' }, duration: 24,
-    source: 'OGIA, Surat CMA story map (October 2025); UWIR 2025',
+    body: `<p class="lead">Lowering pressure in the coal seams slowly draws down pressure in the layers around them.</p><p>Inside the gas fields, pressure in the Walloon Coal Measures has already fallen by up to <b>280 metres</b>, with effects reaching 5 to 10 kilometres beyond. The aquitards delay the spread by years to decades. Signs are now appearing in the <b>Springbok Sandstone</b> above and the <b>Precipice Sandstone</b> below. The Condamine Alluvium shows no gas effect yet.</p><p>The cut runs east to west through Chinchilla, coloured by each layer's role.</p>`,
+    key: KEY_HYDRO,
+    state: S({ palette: 'hydro', section: { mode: 'slice', azimuth: 90, through: 'chinchilla' }, overlays: { cma: false, towns: true } }), camera: { preset: 'pressure' }, duration: 24,
+    source: 'UWIR 2025 (observed impacts); DLGWV release, October 2025',
   },
   {
     id: 'bores', kicker: 'Chapter 10', title: 'Bores that need care',
-    body: `<p>Each bore predicted to be affected is listed by its registered number. The responsible gas company must assess it and, if needed, <b>make good</b>: deepen it, replace it, or supply water another way. OGIA's register records <b>328</b> finalised make good agreements and <b>89</b> in negotiation.</p><p>Click any highlighted bore to read its predicted drop in water level, drawn as the range of model runs around the most likely path.</p>`,
+    body: `<p class="lead">OGIA's model predicts that 744 water bores will drop more than the trigger: five metres in rock, two in alluvium.</p><p>77 of them within the next three years. Each is listed by its registered number, and the responsible gas company must assess it and, if needed, <b>make good</b>: deepen it, replace it, or supply water another way. Of the 350 bores identified by earlier reports, <b>212</b> have finalised agreements and 82 are in negotiation.</p><p>Click any highlighted bore to see its predicted drop, drawn as the range of model runs around the most likely path.</p>`,
     figure: (app) => { const s = app.boreSeries && app.boreSeries.series(app.exampleBoreRN()); return s ? drawdownChart({ series: s }) : null },
-    stats: [{ value: 744, label: 'bores predicted to be affected' }, { value: 77, label: 'within three years' }, { value: 328, label: 'make good agreements finalised' }],
+    stats: [{ value: 744, label: 'bores predicted to be affected' }, { value: 77, label: 'within three years' }, { value: 212, label: 'make good agreements finalised' }],
+    key: [{ color: CAT_COLORS[1], label: 'affected within three years' }, { color: CAT_COLORS[2], label: 'affected long term' }, { color: CAT_COLORS[3], label: 'listed by earlier reports' }],
     state: S({ overlays: { cma: true, towns: true, reg: true }, regAffectedOnly: true }), camera: { preset: 'gasfields' }, duration: 26,
-    source: 'OGIA bore register export (March 2026); predicted levels from OGIA model runs (P5, P50, P95)',
+    source: 'UWIR 2025; OGIA story map (October 2025); OGIA bore register export (March 2026) and model runs (P5, P50, P95)',
   },
   {
     id: 'subsidence', kicker: 'Chapter 11', title: 'Watching the ground itself',
-    body: `<p>When pressure in a coal seam falls, the seam compacts a little and the land surface above can settle by a few centimetres. On the flat irrigated plains of the Condamine even that matters. Since 2021 OGIA has flown repeated <b>LiDAR</b> surveys that measure the ground to within centimetres, alongside satellite radar. Most predicted subsidence is below 10 to 15 centimetres by 2060, with the steepest slope changes near the Horrane Fault.</p>`,
+    body: `<p class="lead">When a coal seam loses pressure it compacts slightly, and the ground above can settle.</p><p>On the flat irrigated plains of the Condamine even a few centimetres matter, because drainage depends on slope. OGIA expects mostly less than 10 to 15 centimetres over the life of the industry, more than 25 in a few places, with the sharpest change of slope near the <b>Horrane Fault</b>. About 13.5 centimetres has been measured so far in the oldest fields beside the plain.</p><p>Since 2021 OGIA has tracked it with repeated <b>LiDAR</b> flights and satellite radar.</p>`,
     cta: [{ label: 'Open the LiDAR Explorer', href: TOOLS.lidar }],
-    state: S({ layers: [1], contour: 0, overlays: { cma: true, towns: true, rivers: true } }), camera: { preset: 'condamine-low' }, duration: 22,
-    source: 'OGIA LiDAR program (2021 to 2026); UWIR 2025 subsidence assessment',
+    key: KEY_BASIN,
+    state: S({ overlays: { cma: true, towns: true, rivers: true, csg: true }, csgStyle: 'basin' }), camera: { preset: 'subsidence' }, duration: 22,
+    source: 'UWIR 2025 subsidence assessment; OGIA annual reviews 2022 and 2023; OGIA LiDAR program (2021 to 2026)',
   },
   {
-    id: 'aem', kicker: 'Chapter 12', title: 'Looking under the Condamine',
-    body: `<p>The Condamine Alluvium is the most valuable shallow aquifer in the area, and it sits above the coal measures. How connected are they? In 2023 OGIA flew an <b>airborne electromagnetic survey</b> (SkyTEM) across the plain to map electrical conductivity in the top few hundred metres, sharpening the picture of the <b>Horrane Fault</b> and the clays that separate the two systems. So far, monitoring shows no measurable effect in the alluvium.</p>`,
+    id: 'aem', kicker: 'Chapter 12', title: 'Under the Condamine',
+    body: `<p class="lead">How connected is the Condamine Alluvium to the coal seams beneath it?</p><p>In May 2023 OGIA flew a helicopter electromagnetic survey (SkyTEM) along 2,200 line kilometres between Dalby and Cecil Plains, mapping electrical conductivity in the top 200 metres. It sharpened the picture of the <b>Horrane Fault</b> and of the clay-rich zone that separates the alluvium from the coal.</p><p>The verdict so far: connection is low and localised, a predicted net loss of about <b>920 megalitres a year</b> from the alluvium, and no measurable effect on its water levels yet.</p>`,
     cta: [{ label: 'Open the AEM tool', href: TOOLS.aem }],
-    state: S({ layers: [1, 10], xray: false, explode: 12, overlays: { cma: false, towns: true } }), camera: { preset: 'condamine' }, duration: 22,
-    source: 'OGIA AEM acquisition and interpretation report (2024); Surat CMA story map',
+    key: [{ color: '#f2d335', label: 'alluvium and basalt (Cenozoic)', shape: 'sq' }, { color: '#e1a8d2', label: 'Springbok Sandstone', shape: 'sq' }, { color: '#d6c3a5', label: 'Walloon Coal Measures', shape: 'sq' }, { color: '#2bb5b4', label: 'Hutton Sandstone', shape: 'sq' }],
+    state: S({ exag: 25, section: { mode: 'slice', azimuth: 90, through: 'cecilplains' }, overlays: { cma: false, towns: true, rivers: true } }), camera: { preset: 'condamine-cut' }, duration: 24,
+    source: 'OGIA, acquisition and interpretation of airborne electromagnetics in the Condamine Alluvium (June 2025); UWIR 2025',
   },
   {
     id: 'next', kicker: 'Chapter 13', title: 'What happens next',
-    body: `<p>The <b>UWIR 2025</b> was approved on 11 March 2026 and took effect on 1 May 2026. It sets the monitoring that must happen, the springs that must be protected, and which company is responsible for each affected bore. The monitoring network now has <b>888</b> water level and chemistry points plus about <b>3,100</b> complementary sites. Gas production is scheduled to wind down around 2065; the groundwater will take far longer to recover.</p><p>This is where the story hands over to you.</p>`,
+    body: `<p class="lead">The UWIR 2025 was approved on 11 March 2026 and took effect on 1 May 2026.</p><p>It sets the monitoring that must happen: <b>888</b> water level and chemistry points plus about 3,100 complementary sites. It names <b>51 spring groups</b> and <b>84 watercourse reaches</b> to protect, and the company responsible for each affected bore. Gas production is scheduled to wind down around 2065; the groundwater will take far longer to settle.</p><p>This is where the story hands over to you.</p>`,
+    stats: [{ value: 888, label: 'monitoring points' }, { value: 51, label: 'spring groups watched' }, { value: 84, label: 'watercourse locations' }],
     cta: [{ label: 'Explore the model', primary: true, action: (app) => app.enterExplore() }, { label: 'Bore search tool', href: TOOLS.bore }, { label: 'Water data explorer', href: TOOLS.water }, { label: 'OGIA', href: OGIA }],
+    key: [...KEY_BASIN, { color: CAT_COLORS[1], label: 'affected bore' }],
     state: S({ overlays: { cma: true, towns: true, csg: true, reg: true }, regAffectedOnly: true, csgStyle: 'basin' }), camera: { preset: 'overview' }, duration: 30,
-    source: 'OGIA; Department of Local Government, Water and Volunteers (March 2026)',
+    source: 'OGIA publications; UWIR 2025; Department of Local Government, Water and Volunteers (October 2025)',
   },
 ]
 export { TOOLS }

@@ -10,11 +10,11 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=IBM+Plex+Mono:wght@400;500&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23101827'/%3E%3Cpath d='M4 12c6-4 10 2 16-1s8-2 8 0v5c-6 2-10-3-16 0s-8 3-8 1z' fill='%23f2d335'/%3E%3Cpath d='M4 19c6-3 10 2 16-1s8-2 8 0v4H4z' fill='%232bb5b4'/%3E%3Cpath d='M4 23c6-2 10 2 16-1s8-1 8 1v5H4z' fill='%23d9546b'/%3E%3C/svg%3E" />
-  <script type="module" crossorigin src="./assets/index-fXhn8w0q.js"></script>
+  <script type="module" crossorigin src="./assets/index-5rnB4qOA.js"></script>
   <link rel="modulepreload" crossorigin href="./assets/bvh-DiVFYyQn.js">
   <link rel="modulepreload" crossorigin href="./assets/three-DBTV_cvJ.js">
   <link rel="modulepreload" crossorigin href="./assets/post-Bt0BL8N6.js">
-  <link rel="stylesheet" crossorigin href="./assets/index-DxeONfNu.css">
+  <link rel="stylesheet" crossorigin href="./assets/index-D_0Qfl_Y.css">
 </head>
 <body>
   <div id="app">
@@ -184,9 +184,13 @@
         <h2 class="story-title"></h2>
         <div class="story-body"></div>
         <div class="story-figure"></div>
+        <div class="story-key" aria-label="Key"></div>
         <div class="story-stats"></div>
         <div class="story-cta row gap wrap"></div>
-        <div class="story-source"></div>
+        <div class="story-foot">
+          <div class="story-source"></div>
+          <button type="button" class="story-explore" title="Open this view in Explore mode (T)">Explore this view</button>
+        </div>
       </article>
       <nav class="story-nav" aria-label="Chapters">
         <button class="story-prev" type="button" aria-label="Previous chapter">‹</button>
@@ -208,7 +212,8 @@
     <dialog class="modal" id="help" aria-labelledby="help-title">
       <div class="modal-card">
         <h3 id="help-title">Surat Underground</h3>
-        <p>A 3D explorer for the Office of Groundwater Impact Assessment (OGIA) 2017 regional geological model of the Surat Cumulative Management Area (Rev2B, exported from Petrel). 1836 × 2598 × 21 cells at 250 m, decimated to 1 km and 2 km for the web.</p>
+        <p>A story and a 3D explorer built on the Office of Groundwater Impact Assessment (OGIA) 2017 regional geological model of the Surat Cumulative Management Area (Rev2B, exported from Petrel; 1836 × 2598 × 21 cells at 250 m, decimated to 1 km and 2 km for the web) and on OGIA's public web layers behind the Surat CMA story map and the Underground Water Impact Report 2025.</p>
+        <p><b>Story</b> walks through thirteen chapters; each one sets up a view you can take over at any time with <em>Explore this view</em>. <b>Explore</b> opens the full toolkit: layers, cuts, probe and the OGIA data overlays. Add <code>#kiosk=1</code> to the address for a self-running public display that returns to the start after three minutes without input.</p>
         <table class="keys">
           <tr><td>Drag / scroll</td><td>Orbit, zoom (zoom to cursor), right-drag or two fingers to pan</td></tr>
           <tr><td><kbd>1</kbd> – <kbd>6</kbd></td><td>Camera presets</td></tr>

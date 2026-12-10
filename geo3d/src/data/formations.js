@@ -68,6 +68,8 @@ export const PALETTES = {
   formation: { label: 'Formation', color: (f) => f.color },
   age: { label: 'Age', color: (f) => f.ics },
   hydro: { label: 'Hydro role', color: (f) => HYDRO[f.hydro].color },
+  // Story palette: the two coal-bearing formations glow, everything else is quiet stone.
+  coal: { label: 'Coal seams', color: (f) => f.k === 10 ? '#f4a261' : f.k === 20 ? '#e63946' : '#8a8f9c' },
 }
 
 // Towns for orientation (WGS84 lon/lat), converted to MGA55 at runtime.

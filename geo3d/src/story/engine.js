@@ -12,11 +12,13 @@ export class StoryEngine extends EventTarget {
       figure: root.querySelector('.story-figure'), stats: root.querySelector('.story-stats'), cta: root.querySelector('.story-cta'),
       prev: root.querySelector('.story-prev'), next: root.querySelector('.story-next'), rail: root.querySelector('.story-rail'), progress: root.querySelector('.story-progress'),
       count: root.querySelector('.story-count'), source: root.querySelector('.story-source'), auto: root.querySelector('.story-auto'),
+      key: root.querySelector('.story-key'), explore: root.querySelector('.story-explore'),
     }
     this._buildRail()
     this.els.prev.addEventListener('click', () => this.prev())
     this.els.next.addEventListener('click', () => this.next())
     if (this.els.auto) this.els.auto.addEventListener('click', () => this.setAuto(!this.autoAdvance))
+    if (this.els.explore) this.els.explore.addEventListener('click', () => this.app.enterExplore())
     this._keys = (e) => {
       if (!this.active || e.target.matches('input, textarea, select')) return
       if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') { e.preventDefault(); this.next() }
@@ -56,13 +58,18 @@ export class StoryEngine extends EventTarget {
     E.kicker.textContent = c.kicker || `Chapter ${i}`
     E.title.textContent = c.title
     E.body.innerHTML = c.body
-    E.figure.innerHTML = ''; E.stats.innerHTML = ''; E.cta.innerHTML = ''
+    E.figure.innerHTML = ''; E.stats.innerHTML = ''; E.cta.innerHTML = ''; if (E.key) E.key.innerHTML = ''
+    if (c.key && E.key) for (const k of c.key) { const d = document.createElement('span'); d.className = 'ki'; const sw = document.createElement('i'); sw.className = 'sw' + (k.shape ? ' ' + k.shape : ''); sw.style.background = k.color; sw.style.color = k.color; d.appendChild(sw); d.appendChild(document.createTextNode(k.label)); E.key.appendChild(d) }
     if (c.stats) for (const s of c.stats) { const d = document.createElement('div'); d.className = 'stat'; d.innerHTML = `<b data-value="${s.value}">${typeof s.value === 'number' ? '0' : s.value}</b><span>${s.label}</span>`; E.stats.appendChild(d) }
     if (c.cta) for (const a of c.cta) { const b = document.createElement(a.href ? 'a' : 'button'); b.className = 'chip' + (a.primary ? ' primary' : ''); b.textContent = a.label; if (a.href) { b.href = a.href; b.target = '_blank'; b.rel = 'noopener' } else b.addEventListener('click', () => a.action(this.app, this)); E.cta.appendChild(b) }
     E.count.textContent = `${i + 1} / ${this.chapters.length}`
     E.source.textContent = c.source || ''
     E.prev.disabled = i === 0
-    E.next.textContent = i === this.chapters.length - 1 ? (this.kiosk ? 'Start again' : 'Explore') : 'Next'
+    const last = i === this.chapters.length - 1
+    E.next.textContent = ''
+    if (last) E.next.textContent = this.kiosk ? 'Start again' : 'Explore'
+    else { E.next.appendChild(document.createTextNode('Next')); const t = document.createElement('span'); t.className = 'next-title'; t.textContent = ' · ' + this.chapters[i + 1].title; E.next.appendChild(t) }
+    E.next.setAttribute('aria-label', last ? E.next.textContent : `Next: ${this.chapters[i + 1].title}`)
     this.dots.forEach((d, j) => { d.classList.toggle('on', j === i); d.classList.toggle('done', j < i) })
     E.card.classList.add('in')
     document.body.dataset.chapter = c.id

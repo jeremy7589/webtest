@@ -179,9 +179,13 @@
         <h2 class="story-title"></h2>
         <div class="story-body"></div>
         <div class="story-figure"></div>
+        <div class="story-key" aria-label="Key"></div>
         <div class="story-stats"></div>
         <div class="story-cta row gap wrap"></div>
-        <div class="story-source"></div>
+        <div class="story-foot">
+          <div class="story-source"></div>
+          <button type="button" class="story-explore" title="Open this view in Explore mode (T)">Explore this view</button>
+        </div>
       </article>
       <nav class="story-nav" aria-label="Chapters">
         <button class="story-prev" type="button" aria-label="Previous chapter">‹</button>
@@ -203,7 +207,8 @@
     <dialog class="modal" id="help" aria-labelledby="help-title">
       <div class="modal-card">
         <h3 id="help-title">Surat Underground</h3>
-        <p>A 3D explorer for the Office of Groundwater Impact Assessment (OGIA) 2017 regional geological model of the Surat Cumulative Management Area (Rev2B, exported from Petrel). 1836 × 2598 × 21 cells at 250 m, decimated to 1 km and 2 km for the web.</p>
+        <p>A story and a 3D explorer built on the Office of Groundwater Impact Assessment (OGIA) 2017 regional geological model of the Surat Cumulative Management Area (Rev2B, exported from Petrel; 1836 × 2598 × 21 cells at 250 m, decimated to 1 km and 2 km for the web) and on OGIA's public web layers behind the Surat CMA story map and the Underground Water Impact Report 2025.</p>
+        <p><b>Story</b> walks through thirteen chapters; each one sets up a view you can take over at any time with <em>Explore this view</em>. <b>Explore</b> opens the full toolkit: layers, cuts, probe and the OGIA data overlays. Add <code>#kiosk=1</code> to the address for a self-running public display that returns to the start after three minutes without input.</p>
         <table class="keys">
           <tr><td>Drag / scroll</td><td>Orbit, zoom (zoom to cursor), right-drag or two fingers to pan</td></tr>
           <tr><td><kbd>1</kbd> – <kbd>6</kbd></td><td>Camera presets</td></tr>
