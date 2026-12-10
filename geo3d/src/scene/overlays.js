@@ -6,7 +6,7 @@ import { LineSegments2 } from 'three/addons/lines/LineSegments2.js'
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js'
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js'
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js'
-import { OVERLAY_GLSL } from './material.js'
+import { OVERLAY_GLSL, LIDAR_GLSL, LIDAR_UNIFORM_KEYS } from './material.js'
 import { Columns, ALL_YEARS } from './columns.js'
 import { HOLDER_COLORS, OP_COLORS, BASIN_COLORS, CAT_COLORS, PURPOSE_COLORS, CSG_FORM_COLORS, WU_FORM_COLORS, WU_VOLUME_COLORS, STOPPED_COLOR, colourOf, csgColourFn, wuColourFn, regColourFn } from './palette.js'
 
@@ -127,8 +127,9 @@ export class OverlayLayer extends THREE.EventDispatcher {
       if (!mat) continue
       mat.onBeforeCompile = (shader) => {
         shader.uniforms.uOverlay = sh.uOverlay; shader.uniforms.uOverlayOn = sh.uOverlayOn; shader.uniforms.uOverlayBounds = sh.uOverlayBounds
+        for (const k of LIDAR_UNIFORM_KEYS) if (sh[k]) shader.uniforms[k] = sh[k]   // the LiDAR drape (scene/lidar.js) shares the same patch
         shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>\nvarying vec2 vWorldXY;`).replace('#include <begin_vertex>', `#include <begin_vertex>\n${OVERLAY_GLSL.vertex}`)
-        shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${OVERLAY_GLSL.uniforms}`).replace('#include <color_fragment>', `#include <color_fragment>\nvec3 base = diffuseColor.rgb; ${OVERLAY_GLSL.apply} diffuseColor.rgb = base;`)
+        shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${OVERLAY_GLSL.uniforms}\n${LIDAR_GLSL.uniforms}`).replace('#include <color_fragment>', `#include <color_fragment>\nvec3 base = diffuseColor.rgb; ${LIDAR_GLSL.apply} ${OVERLAY_GLSL.apply} diffuseColor.rgb = base;`)
       }
       mat.customProgramCacheKey = () => 'terrain-overlay'
       mat.needsUpdate = true
