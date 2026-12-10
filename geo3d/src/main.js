@@ -19,6 +19,9 @@ import { CHAPTERS } from './story/chapters.js'
 import { loadOverlays, loadBoreSeries } from './data/overlays.js'
 import { FORMATIONS, byK } from './data/formations.js'
 import { rampTexture } from './scene/material.js'
+import { GroundDraw } from './scene/draw.js'
+import { toast } from './ui/util.js'
+import { setTowns } from './ui/geocode.js'
 
 const $ = (s) => document.querySelector(s)
 const $$ = (s) => [...document.querySelectorAll(s)]
@@ -52,13 +55,18 @@ class App {
     if (this.kiosk) document.documentElement.dataset.profile = 'kiosk'
     this.story = new StoryEngine({ app: this, root: $('#story'), chapters: CHAPTERS, autoAdvance: this.kiosk, kiosk: this.kiosk })
     this.story.addEventListener('chapter', () => this._syncUrlSoon())
-    this.mode = MODE.LAYER; this.contourIdx = 0; this.fenceDrawing = false; this.ghost = false; this.appMode = 'story'
+    this.mode = MODE.LAYER; this.contourIdx = 0; this.appMode = 'story'
+    // model state (D11): 'solid' | 'ghost' | 'off'; the layers that were on before Off, so Solid brings them back
+    this.modelState = 'solid'; this._visBeforeOff = null
     this.state = { exag: 12, explode: 0 }
     this.overlays = null; this.data = null; this.boreSeries = null
     this.surface = false
     this.probe.pickGround = (ray) => this._footprintHit(ray)
+    // one draw-on-the-ground tool: the fence now, the LiDAR transect and the statistics area in later stages
+    this.draw = new GroundDraw({ viewer: this.viewer, ground: (cx, cy) => { const p = this._rayToModel(cx, cy); return p ? { x: p.x, y: p.y } : null }, groundZ: (x, y) => this.overlays ? this.overlays.groundKm(x, y) : 0, parent: this.model.root, setHint: (t) => this.hud.setReadout(t) })
     this._wireUI(); this._wireHover(); this._wireKeys()
-    this.model.addEventListener('change', () => { this.viewer.requestRender(); this.dataPanel.updateHint(); this._syncUrlSoon() })
+    this.model.addEventListener('change', (e) => { if (e.what === 'visible') this._syncModelState(); this.viewer.requestRender(); this.dataPanel.updateHint(); this._syncUrlSoon() })
+    addEventListener('hashchange', () => this._onHashChange())
     this.section.addEventListener('change', () => this._onSectionChange())
     this.viewer.controls.addEventListener('rest', () => this._syncUrlSoon())
     this.viewer.addEventListener('beforerender', () => { if (this.section.handle.visible) this.section.refreshHandle() })
@@ -81,6 +89,8 @@ class App {
       this.context.setTownsVisible(false)
       this.timeline = new Timeline($('#timeline'), { agg: this.data.agg, onYear: (y) => this.setYear(y) })
       this.dataPanel.sync()
+      // the packed OGIA towns answer the place search first (ui/geocode.js)
+      setTowns(this.data.towns.map(t => { const [lon, lat] = toLonLat(t.x * 1000 + this.model.cx, t.y * 1000 + this.model.cy); return { name: t.name, lon, lat } }))
       loadBoreSeries(DATA_BASE).then(s => { this.boreSeries = s }).catch(e => console.warn('bore series failed', e))
     } catch (e) { console.error('overlays failed', e); status.textContent = 'OGIA layers unavailable, continuing with the model' }
     bar.style.width = '100%'; status.textContent = 'Ready'
@@ -111,7 +121,18 @@ class App {
     const box = this._modelBox()
     const c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3())
     if (!this._urlHadCamera) this.viewer.controls.setLookAt(c.x + 1, c.y - s.y * 0.6, s.y * 3.2, c.x, c.y, c.z, false)
-    if (urlMode && urlMode.mode === 'explore') { this.model.setExplode(this.state.explode); this.enterExplore(false); if (!this._urlHadCamera) this.preset('overview'); return }
+    if (urlMode && urlMode.mode === 'explore') {
+      this.model.setExplode(this.state.explode)
+      // a chapter in the address (ch=) is story context: that chapter's Explore profile and hint; otherwise the cover's
+      this.enterExplore(false, { profile: urlMode.hadChapter ? 'chapter' : 'cover' })
+      if (urlMode.rn) {
+        // a bare bore link shows the ground with the bore on it (model off, surface on, as in the bores chapter) unless the address sets the view
+        if (!urlMode.hadView) this.setModelState('off')
+        this._rnFromUrl = urlMode.rn; if (!this.selectRN(urlMode.rn)) this._toast(`No bore with RN ${urlMode.rn} in the register or the water use set`)
+      }
+      else if (!this._urlHadCamera) this.preset('overview')
+      return
+    }
     this.enterStory(urlMode ? urlMode.chapter : 0)
   }
 
@@ -122,16 +143,24 @@ class App {
   }
 
   // ---------------------------------------------------------------- story / explore
-  enterStory(i = 0) {
+  /** Show the story at chapter i; with no argument, at the chapter it left for Explore (the round trip, D9.1). */
+  enterStory(i) {
     this.appMode = 'story'
     document.body.classList.add('mode-story'); document.body.classList.remove('mode-explore')
     $$('#mode-switch button').forEach(b => b.setAttribute('aria-pressed', b.dataset.appmode === 'story'))
     this.borePanel.hide(); if (this.probe.enabled) this.setProbe(false)
+    if (this.draw.active) this.draw.stop()
+    this._hideHint()
     this._updateTimeline()
-    this.story.start(i)
+    this.story.start(i)   // go() re-applies the chapter in full, animation and time lapse included
     this.panel.renderLegend()
   }
-  enterExplore(fromStory = true) {
+  /**
+   * Explore mode. From the story (fromStory, or a chapter in the address) the chapter's `explore` profile opens its
+   * tab, expands and pulses its focus rows once, shows the timeline when asked and puts the hint chip above the panel;
+   * without story context the cover profile applies and no chip shows. `profile` overrides: 'chapter' | 'cover' | 'none'.
+   */
+  enterExplore(fromStory = true, { profile } = {}) {
     this.appMode = 'explore'
     document.body.classList.remove('mode-story'); document.body.classList.add('mode-explore')
     $$('#mode-switch button').forEach(b => b.setAttribute('aria-pressed', b.dataset.appmode === 'explore'))
@@ -142,10 +171,66 @@ class App {
     if (this.overlays) for (const k of POINT_KEYS) this.overlays.setPointOpacity(k, 1)
     this.hud.setReadout('')
     if (!isMobile) this._togglePanel(true)
-    if (fromStory) this._toast('Explore mode: the panel on the left has layers, OGIA data, cuts and the probe. Press T to return to the story.')
     this.dataPanel.sync(); this._updateTimeline()
+    this._applyProfile(profile || (fromStory ? 'chapter' : 'cover'))
     this._syncUrlSoon()
   }
+  /** The chapter aware part of Explore (D9.2): tab, focus rows, timeline and hint chip from a chapter's `explore` profile. */
+  _applyProfile(kind) {
+    if (kind === 'none') return
+    const c = kind === 'chapter' ? this.story.lastChapter : CHAPTERS[0]
+    const p = (c && c.explore) || CHAPTERS[0].explore || { tab: 'layers', focus: [] }
+    this._showTab(p.tab || 'layers', kind === 'chapter' || !isMobile)   // a tab that does not exist yet falls back to Data
+    if (kind !== 'chapter') { this._hideHint(); return }
+    if (p.timeline !== undefined && p.timeline !== false && this.timeline) {
+      if (Number.isFinite(p.timeline)) this.setYear(p.timeline)
+      this._updateTimeline(); if (this.timeline.available) this._pulse($('#timeline'))
+    }
+    // p.advanced (the LiDAR tools) has nothing to open until the LiDAR tab arrives
+    this._focus(p.focus || [])
+    this._showHint(c, p)
+  }
+  /** Expand and pulse the controls a profile names: data rows and groups, layer rows, the basin chips, the cut and probe controls. */
+  _focus(ids) {
+    const els = []
+    for (const id of ids) {
+      let el = null
+      if (/^k\d+$/.test(id)) el = $(`.layer[data-k="${id.slice(1)}"]`)
+      else if (id === 'layers-surat' || id === 'layers-bowen') el = $(`#${id}`)
+      else if (id === 'cut-plane') el = $('#cut-plane-ctls')
+      else if (id === 'probe-on') { const t = $('#tg-probe'); el = t && t.closest('label') }
+      else if (['boundaries', 'industry', 'wells', 'display'].includes(id)) el = $(`.dgroup[data-group="${id}"]`)
+      else el = $(`.ditem[data-key="${id}"]`)   // 'drape', 'rn-search' and 'wu-mode' arrive with later stages: nothing to pulse yet
+      if (!el) continue
+      if (el.classList.contains('ditem') && el.classList.contains('on')) { el.classList.add('expanded'); const b = el.querySelector('.dchev'); if (b) b.setAttribute('aria-expanded', 'true') }
+      els.push(el)
+    }
+    if (!els.length) return
+    els[0].scrollIntoView({ block: 'nearest' })
+    for (const el of els) this._pulse(el)
+  }
+  /** One 1.2 s flash (CSS keyframe focus-pulse); under reduced motion the class is simply dropped after the same time. */
+  _pulse(el) {
+    if (!el) return
+    el.classList.remove('focus-pulse'); void el.offsetWidth; el.classList.add('focus-pulse')
+    const off = () => el.classList.remove('focus-pulse')
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) setTimeout(off, 1200); else el.addEventListener('animationend', off, { once: true })
+  }
+  /** The hint chip (D9.4): the chapter's colour, "Chapter 6 · Thirty years of wells", one hint sentence, the way back. */
+  _showHint(c, p) {
+    const el = $('#explore-hint'); if (!el || !c) return
+    let key = null; try { key = typeof c.key === 'function' ? c.key(this) : c.key } catch (e) { key = null }
+    const color = (Array.isArray(key) && key[0] && key[0].color) || 'var(--accent)'
+    el.querySelector('.eh-dot').style.background = color
+    const m = /^Chapter (\d+)$/.exec(c.kicker || '')
+    el.querySelector('.eh-ch').textContent = m ? `Chapter ${m[1]}` : 'Cover'
+    el.querySelector('.eh-name').textContent = c.title
+    el.querySelector('.eh-hint').textContent = p.hint || ''
+    el.hidden = false; document.body.classList.add('has-hint'); this._measureHint()
+  }
+  _hideHint() { const el = $('#explore-hint'); if (!el || el.hidden) return; el.hidden = true; document.body.classList.remove('has-hint'); this._measureHint() }
+  /** The chip's height pushes the panel down on a desktop (--hint-h); the phone sheet keeps its own geometry. */
+  _measureHint() { const el = $('#explore-hint'); document.documentElement.style.setProperty('--hint-h', `${el && !el.hidden ? el.offsetHeight : 0}px`) }
 
   /** Apply a chapter's full scene state, then move the camera. */
   applyChapter(c, { direction } = {}) {
@@ -157,14 +242,16 @@ class App {
     if (st.layers === 'all') this.model.setAllVisible(true)
     else if (st.layers === 'none') this.model.setAllVisible(false)
     else for (const L of this.model.layers.values()) this.model.setVisible(L.k, st.layers.includes(L.k))
-    if (st.surface) this.model.setAllVisible(false)   // surface mode: the ground footprint stands in for the formations
-    if (this.xray !== !!st.xray) this.setXray(!!st.xray); else if (!st.xray) for (const L of this.model.layers.values()) if (L.opacity !== 1) this.model.setOpacity(L.k, 1)
-    if (this.ghost) this.setGhost(false)
+    for (const L of this.model.layers.values()) if (L.opacity !== 1) this.model.setOpacity(L.k, 1)   // per layer opacity is Explore's
     this.setMode(st.palette || 'formation'); this.setContour(st.contour || 0); this.setExaggeration(st.exag || 12)
     this.setExplode(st.explode || 0)
     this.context.setTerrainVisible(st.terrain !== false); $('#tg-terrain').checked = st.terrain !== false
     this.context.setGridVisible(!!st.grid); $('#tg-grid').checked = !!st.grid
     this.setSurface(!!st.surface)
+    // model state (D11): solid, a faint ghost, or off; off needs the ground surface, or there is nothing to look at
+    const ms = st.model || (st.xray ? 'ghost' : 'solid')
+    console.assert(ms !== 'off' || st.surface, `chapter ${c.id}: model off needs surface true`)
+    this.setModelState(ms)
     // section
     if (st.section) { const sec = st.section; const [lon, lat] = PLACES[sec.through] || PLACES.chinchilla; const [x, y] = toMga(lon, lat); this.section.azimuth = sec.azimuth; this.section.offset = this._offsetFor(sec.azimuth, x, y); this.section.width = sec.width || 40; this._setCut(sec.mode, false) }
     else if (this.section.mode !== 'off') this._setCut('off', false)
@@ -185,8 +272,8 @@ class App {
       this.setYear(st.year ?? st.csgYear ?? ALL_YEARS)
       this.dataPanel.sync()
     }
-    // surfaceOpacity (0.15..1) is explicit in a chapter; otherwise the surface goes translucent over columns
-    this.setSurfaceOpacity(st.surfaceOpacity ?? (this.overlays && this.overlays.any3D() ? 0.5 : 1))
+    // surfaceOpacity (0.15..1) is explicit in a chapter; otherwise the surface goes translucent over columns or a ghost model
+    this.setSurfaceOpacity(st.surfaceOpacity ?? ((this.overlays && this.overlays.any3D()) || ms === 'ghost' ? 0.5 : 1))
     this._updateTimeline()
     this._applying = false
     // camera
@@ -253,8 +340,9 @@ class App {
   reset() {
     this.model.setAllVisible(true); for (const L of this.model.layers.values()) if (L.opacity !== 1) this.model.setOpacity(L.k, 1)
     this.setMode('formation'); this.setContour(0); this.setExplode(0); this.setExaggeration(12)
+    if (this.draw.active) this.draw.stop()
     this.section.setMode('off'); $$('#cut-seg button').forEach(b => b.classList.toggle('active', b.dataset.cut === 'off')); this._cutControls('off')
-    this.probe.clear(); this.setProbe(false); this.setGhost(false); if (this.xray) this.setXray(false)
+    this.probe.clear(); this.setProbe(false); this.setModelState('solid')
     this.setSurface(false)
     if (this.overlays) {
       const ov = this.overlays
@@ -285,8 +373,38 @@ class App {
   }
   setContour(idx) { this.contourIdx = idx; const m = CONTOURS[idx]; this.model.setContour(m); $('#contour').value = idx; $('#contour-val').textContent = m ? `${m} m` : 'off'; this.viewer.requestRender() }
   setProbe(on) { this.probe.setEnabled(on); $('#tg-probe').checked = on; if (on) this._showTab('probe') }
-  setGhost(on) { this.ghost = on; for (const L of this.model.layers.values()) this.model.setOpacity(L.k, on ? 0.18 : 1); $('#fence-ghost').classList.toggle('active', on); this.viewer.requestRender() }
-  setXray(on) { this.xray = on; for (const L of this.model.layers.values()) this.model.setOpacity(L.k, on ? 0.22 : 1); $('#tg-xray').checked = on; this.viewer.requestRender() }
+  /**
+   * Model state (D11): 'solid' draws the formations as they are; 'ghost' turns every layer into a faint glass block
+   * (GeoModel.setGhost: opacity 0.12, no depth write, no shadows) so wells, bores and cuts read through it; 'off' hides
+   * every layer and turns the ground surface on. Leaving 'off' brings back the layers that were on before it.
+   */
+  setModelState(s) {
+    s = s === 'ghost' || s === 'off' ? s : 'solid'
+    const prev = this.modelState; this.modelState = s
+    if (s === 'off') {
+      if (prev !== 'off') this._visBeforeOff = [...this.model.layers.values()].filter(L => L.visible).map(L => L.k)
+      this.model.setGhost(false); this.model.setAllVisible(false)
+      if (!this.surface) this.setSurface(true)
+    } else {
+      if (prev === 'off') { const back = this._visBeforeOff && this._visBeforeOff.length ? this._visBeforeOff : null; if (back) for (const L of this.model.layers.values()) this.model.setVisible(L.k, back.includes(L.k)); else this.model.setAllVisible(true); this._visBeforeOff = null }
+      this.model.setGhost(s === 'ghost')
+    }
+    this._reflectModelState(); this._autoSurfaceOpacity(); this.viewer.requestRender(); this._syncUrlSoon()
+  }
+  get xray() { return this.modelState === 'ghost' }
+  get ghost() { return this.modelState === 'ghost' }
+  /** The older X-ray and fence Ghost switches both mean Model: Ghost now. */
+  setXray(on) { this.setModelState(on ? 'ghost' : 'solid') }
+  setGhost(on) { this.setModelState(on ? 'ghost' : 'solid') }
+  /** Layer eyes can empty or refill the model by hand: the Model control follows (off when nothing is on, back when something is). */
+  _syncModelState() {
+    const any = [...this.model.layers.values()].some(L => L.visible)
+    if (!any && this.modelState !== 'off') { this.modelState = 'off'; this._visBeforeOff = null }
+    else if (any && this.modelState === 'off') this.modelState = this.model.ghost ? 'ghost' : 'solid'
+    else return
+    this._reflectModelState()
+  }
+  _reflectModelState() { $$('#model-seg button').forEach(b => b.classList.toggle('active', b.dataset.model === this.modelState)); $('#fence-ghost').classList.toggle('active', this.modelState === 'ghost'); this.dataPanel.updateHint() }
   /** Surface mode: the ground footprint over the model area, so overlays read when the layers are hidden. */
   setSurface(on) {
     this.surface = !!on
@@ -335,9 +453,9 @@ class App {
     this._syncUrlSoon()
   }
   /** Hide every formation and show the ground surface, so the columns and polygons read from above. */
-  surfaceOnly() { this.model.setAllVisible(false); if (this.xray) this.setXray(false); if (this.ghost) this.setGhost(false); this.setSurface(true) }
-  /** The surface goes translucent while columns hang under it, so they read from above; opaque otherwise. */
-  _autoSurfaceOpacity() { if (this.surface && !this._applying) this.setSurfaceOpacity(this.overlays && this.overlays.any3D() ? 0.5 : 1) }
+  surfaceOnly() { this.setModelState('off') }
+  /** The surface goes translucent while columns hang under it or the model is a ghost, so they read from above; opaque otherwise. */
+  _autoSurfaceOpacity() { if (this.surface && !this._applying) this.setSurfaceOpacity((this.overlays && this.overlays.any3D()) || this.modelState === 'ghost' ? 0.5 : 1) }
   _afterDataChange() { if (this._applying) return; this.dataPanel.sync(); this._updateTimeline(); this._autoSurfaceOpacity(); this._syncUrlSoon() }
   /** The timeline bar shows in Explore while the CSG wells or the water supply bores are on. */
   _updateTimeline() {
@@ -345,6 +463,39 @@ class App {
     const ov = this.overlays, on = this.appMode === 'explore' && !!ov && (ov.visible.csg || ov.visible.wu)
     this.timeline.setAvailable(on)
     document.body.classList.toggle('has-timeline', on)
+  }
+
+  // ---------------------------------------------------------------- bores by registered number
+  /**
+   * Fly to a bore by its registered number: the register first, then the water use set. Turns the set on (and relaxes
+   * the Affected only filter when the bore is not listed), selects it and opens its card. True when found.
+   */
+  selectRN(rn) {
+    if (!this.overlays || !this.data) return false
+    const n = Number(String(rn).trim()); if (!Number.isFinite(n)) return false
+    let key = 'reg', i = this._rnIndex('reg').get(n)
+    if (i === undefined) { key = 'wu'; i = this._rnIndex('wu').get(n) }
+    if (i === undefined) return false
+    const ov = this.overlays, P = this.data.points[key]
+    if (this.appMode !== 'explore') this.enterExplore(false, { profile: 'none' })
+    if (key === 'reg' && ov.regAffectedOnly && P.cat[i] === 0) this.setRegFilter(false)
+    if (!ov.visible[key]) this.setOverlay(key, true)
+    const x = P.x[i], y = P.y[i]
+    this.cameraTo({ x, y, z: this._groundZ(x, y), dist: 12, el: 45 })
+    this._openPoint({ key, index: i })
+    return true
+  }
+  _rnIndex(key) {
+    this._rnMaps = this._rnMaps || {}
+    if (!this._rnMaps[key]) { const P = this.data.points[key], m = new Map(); for (let i = 0; i < P.rn.length; i++) m.set(P.rn[i], i); this._rnMaps[key] = m }
+    return this._rnMaps[key]
+  }
+  /** #rn=<number> typed or pasted into the address while the app runs (the app's own rewrites do not fire this). */
+  _onHashChange() {
+    const q = new URLSearchParams(location.hash.slice(1)), rn = q.get('rn')
+    if (!rn || rn === this._rnFromUrl) return
+    this._rnFromUrl = rn
+    if (!this.selectRN(rn)) this._toast(`No bore with RN ${rn} in the register or the water use set`)
   }
 
   // ---------------------------------------------------------------- camera
@@ -430,7 +581,14 @@ class App {
     $$('.tab').forEach(t => t.addEventListener('click', () => this._showTab(t.dataset.tab)))
     $('#panel-collapse').addEventListener('click', () => this._togglePanel(false))
     $('#panel-open').addEventListener('click', () => this._togglePanel(true))
-    $$('#mode-switch button').forEach(b => b.addEventListener('click', () => b.dataset.appmode === 'story' ? this.enterStory(Math.max(0, this.story.i)) : this.enterExplore()))
+    $$('#mode-switch button').forEach(b => b.addEventListener('click', () => b.dataset.appmode === 'story' ? this.enterStory() : this.enterExplore()))
+    // the hint chip above the panel: close, or back to the chapter Explore came from
+    $('#explore-hint .eh-close').addEventListener('click', () => this._hideHint())
+    $('#explore-hint .eh-back').addEventListener('click', () => this.enterStory())
+    if (typeof ResizeObserver !== 'undefined') {
+      new ResizeObserver(() => this._measureHint()).observe($('#explore-hint'))
+      new ResizeObserver(() => document.documentElement.style.setProperty('--tl-h', `${$('#timeline').offsetHeight}px`)).observe($('#timeline'))
+    }
     // layers
     $('#layers-all').addEventListener('click', () => { this.model.setAllVisible(true); this.setSurface(false) })
     $('#layers-none').addEventListener('click', () => { this.model.setAllVisible(false); this.setSurface(true) })
@@ -445,7 +603,7 @@ class App {
     $('#tg-terrain').addEventListener('change', (e) => this.context.setTerrainVisible(e.target.checked))
     $('#tg-grid').addEventListener('change', (e) => this.context.setGridVisible(e.target.checked))
     $('#tg-faults').addEventListener('change', (e) => this._setFaults(e.target.checked))
-    $('#tg-xray').addEventListener('change', (e) => this.setXray(e.target.checked))
+    $$('#model-seg button').forEach(b => b.addEventListener('click', () => this.setModelState(b.dataset.model)))
     $$('#basemap-seg button').forEach(b => b.addEventListener('click', () => { $$('#basemap-seg button').forEach(x => x.classList.toggle('active', x === b)); this.context.setBasemap(b.dataset.bm) }))
     $('#tg-ao').addEventListener('change', (e) => this.viewer.setAO(e.target.checked))
     $('#tg-shadows').addEventListener('change', (e) => this.viewer.setShadows(e.target.checked))
@@ -458,8 +616,8 @@ class App {
     $('#azimuth').addEventListener('input', (e) => { this.section.setAzimuth(Number(e.target.value)); this._azLabel() })
     $('#offset').addEventListener('input', (e) => this.section.setOffset(Number(e.target.value)))
     $('#width').addEventListener('input', (e) => { this.section.setWidth(Number(e.target.value)); $('#width-val').textContent = `${e.target.value} km` })
-    $('#fence-clear').addEventListener('click', () => { this.section.clearFence(); this.fenceDrawing = true })
-    $('#fence-ghost').addEventListener('click', () => this.setGhost(!this.ghost))
+    $('#fence-clear').addEventListener('click', () => { this.section.clearFence(); this._armFence() })
+    $('#fence-ghost').addEventListener('click', () => this.setModelState(this.modelState === 'ghost' ? 'solid' : 'ghost'))
     $$('#cut-presets .chip').forEach(b => b.addEventListener('click', () => this.cutPreset(b.dataset.cutpreset)))
     $('#s2d-close').addEventListener('click', () => this._setCut('off'))
     // probe
@@ -481,18 +639,22 @@ class App {
     canvas.addEventListener('pointerup', (e) => {
       if (!down) return; const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y), dt = performance.now() - down.t; down = null
       if (moved > 6 || dt > 600) return
+      if (this.draw.active) return   // the draw tool (fence vertices) owns this click
       const ctx = this._pickContext(e.clientX, e.clientY)
       const hitPt = this._pickPoint(ctx, isMobile ? 18 : 10)
       if (hitPt) { this._openPoint(hitPt); return }
       if (this.probe.enabled) return   // the probe tool owns this click
-      if (this.section.mode === 'fence' && this.fenceDrawing) { const p = this._rayToModel(e.clientX, e.clientY); if (p) this.section.addFencePoint({ x: p.x, y: p.y }); return }
       const poly = this._pickPolygon(ctx)
       if (poly) this._openPolygon(poly)
     })
-    canvas.addEventListener('dblclick', () => { if (this.section.mode === 'fence') this.fenceDrawing = false })
     if (isMobile) this._togglePanel(false)
   }
-  _showTab(name) { $$('.tab').forEach(t => { const on = t.dataset.tab === name; t.classList.toggle('active', on); t.setAttribute('aria-selected', on) }); $$('.tabpane').forEach(p => p.classList.toggle('active', p.dataset.pane === name)); this._togglePanel(true) }
+  /** Show a panel tab; a tab that does not exist (a profile written ahead of its stage) falls back to Data. */
+  _showTab(name, open = true) {
+    if (!$(`.tab[data-tab="${name}"]`)) name = 'data'
+    $$('.tab').forEach(t => { const on = t.dataset.tab === name; t.classList.toggle('active', on); t.setAttribute('aria-selected', on) }); $$('.tabpane').forEach(p => p.classList.toggle('active', p.dataset.pane === name))
+    if (open) this._togglePanel(true)
+  }
   _togglePanel(open) { $('#panel').classList.toggle('collapsed', !open); $('#panel-open').hidden = open; $('#panel-collapse').setAttribute('aria-expanded', open); document.body.classList.toggle('sheet-open', !!open) }
   _help(open) { const d = $('#help'); if (open) { this._updateStats(); if (!d.open) d.showModal() } else if (d.open) d.close() }
   _azLabel() { const a = this.section.azimuth; const names = { 0: 'N to S', 45: 'NE to SW', 90: 'E to W', 135: 'NW to SE' }; const near = Object.keys(names).map(Number).find(x => Math.abs(x - a) < 3); $('#az-val').textContent = near !== undefined ? names[near] : `${a}°` }
@@ -502,10 +664,14 @@ class App {
     this._cutControls(mode)
     const [lo, hi] = this.section.offsetRange(); $('#offset').min = lo.toFixed(0); $('#offset').max = hi.toFixed(0)
     $('#azimuth').value = this.section.azimuth; $('#offset').value = this.section.offset; $('#width').value = this.section.width; this._azLabel()
-    this.fenceDrawing = mode === 'fence'
-    if (mode !== 'fence' && this.ghost) this.setGhost(false)
+    if (mode === 'fence') this._armFence(); else if (this.draw.active) this.draw.stop()
     this.section.setMode(mode)
     if (mode !== 'off' && showTab && this.appMode === 'explore') this._showTab('cut')
+  }
+  /** The fence is drawn with the shared ground tool: every vertex updates the fence, Esc clears it, a finished fence stays. */
+  _armFence() {
+    // keep: the finished trace stays on the ground, so the fence can be read against the map even with the model solid
+    this.draw.start('line', { keep: true, color: 0xffffff, hint: 'Fence: click to add vertices · double-click or Enter to finish · Esc clears', onChange: (pts) => this.section.setFencePoints(pts), onDone: (pts) => this.section.setFencePoints(pts), onCancel: () => this.section.clearFence() })
   }
   _onSectionChange() {
     const p = this.section.profile, sec = this.section
@@ -546,7 +712,8 @@ class App {
   }
   /** What the ray lands on: { point, kind: 'model' | 'footprint' | 'terrain', k } or null (the model layers, the surface footprint, the terrain outside). */
   _groundHit(ray) {
-    const hit = this.model.pick(ray), fp = this._footprintHit(ray)
+    // a ghost model under the ground surface is context, not a subject: hover and clicks go to the surface and its data
+    const hit = this.modelState === 'ghost' && this.surface ? null : this.model.pick(ray), fp = this._footprintHit(ray)
     if (hit && (!fp || hit.distance <= fp.distance)) return { point: hit.point, kind: 'model', k: hit.k }
     if (fp) return { point: fp.point, kind: 'footprint' }
     if (this.context.terrain) { const t = ray.intersectObject(this.context.terrain, false)[0]; if (t) return { point: t.point, kind: 'terrain' } }
@@ -580,12 +747,13 @@ class App {
     return ov.polygonAt(g.point.x, g.point.y, { kinds })
   }
   _openPoint(hit) {
+    this._rnSel = hit.key === 'reg' || hit.key === 'wu' ? this.data.points[hit.key].rn[hit.index] : null
     this.overlays.setSelected(hit.key, hit.index)
     if (hit.key === 'reg') this.borePanel.showRegister(hit.index)
     else if (hit.key === 'wu') this.borePanel.showWaterUse(hit.index)
     else this.borePanel.showCsg(hit.index)
   }
-  _openPolygon(hit) { this.overlays.setSelected(null, -1); this.borePanel.showPolygon(hit) }
+  _openPolygon(hit) { this._rnSel = null; this.overlays.setSelected(null, -1); this.borePanel.showPolygon(hit) }
   _pointLabel(hit) {
     const D = this.data, L = D.lookups, i = hit.index, color = `#${this.overlays.colourFn(hit.key)(i).getHexString()}`
     if (hit.key === 'reg') { const P = D.points.reg; const cat = L.cat[P.cat[i]]; return { color, title: `Bore RN ${P.rn[i]}`, sub: `${L.regFormations[P.form[i]] || 'formation not recorded'} · ${CAT_LABELS[cat] || cat}` } }
@@ -647,7 +815,7 @@ class App {
       if (!g || g.kind !== 'model') {
         clearK()
         if (poly) place(e, named(this._polygonLabel(poly))); else chip.hidden = true
-        if (g && !this._timelapsing) this._readoutAt(g.point)
+        if (g && !this._timelapsing && !this.draw.active) this._readoutAt(g.point)
         return
       }
       if (hoverK !== g.k) { clearK(); hoverK = g.k; this.model.setHighlight(g.k, true); this.viewer.requestRender() }
@@ -659,7 +827,7 @@ class App {
       const Lc = col && col.layers.find(l => l.k === g.k)
       const under = poly ? `<small class="sub">${this._polygonLabel(poly).title}</small>` : ''
       place(e, `<i style="background:${this.model.layerColor(g.k)}"></i><span>${f.k} · ${f.name}${under}</span><small>${fmt(localZ)} m AHD${Number.isFinite(depth) && depth > 1 ? ` · ${fmt(depth)} m deep` : ''}${Lc && Lc.active ? ` · ${fmt(Lc.thick)} m thick` : ''}</small>`)
-      if (!this._timelapsing) this._readoutAt(g.point)
+      if (!this._timelapsing && !this.draw.active) this._readoutAt(g.point)
     })
     canvas.addEventListener('pointerleave', () => { chip.hidden = true; canvas.style.cursor = ''; clearK() })
   }
@@ -675,9 +843,16 @@ class App {
       if (e.target.matches('input, textarea')) return
       const k = e.key.toLowerCase()
       const presets = ['overview', 'north', 'south', 'top', 'trough', 'condamine']
-      if (k === 't') { this.appMode === 'story' ? this.enterExplore() : this.enterStory(Math.max(0, this.story.i)); e.preventDefault(); return }
+      if (k === 't') { this.appMode === 'story' ? this.enterExplore() : this.enterStory(); e.preventDefault(); return }
       if (k === '?') { this._help(!$('#help').open); e.preventDefault(); return }
-      if (k === 'escape') { this._help(false); this.borePanel.hide(); if (this.section.mode === 'fence') this.section.clearFence(); e.preventDefault(); return }
+      // Esc: the hint chip first, then the help, a detail card and a finished fence (the draw tool takes Esc itself while drawing)
+      if (k === 'escape') {
+        e.preventDefault()
+        if (!$('#explore-hint').hidden) { this._hideHint(); return }
+        this._help(false); this.borePanel.hide()
+        if (this.section.mode === 'fence') { this.section.clearFence(); this._armFence() }
+        return
+      }
       if (this.appMode === 'story') return   // the story engine owns the arrows and space
       const tl = this.timeline && this.timeline.available ? this.timeline : null
       if (k === ' ' && tl && e.target.tagName !== 'BUTTON') { tl.toggle(); e.preventDefault(); return }
@@ -695,7 +870,6 @@ class App {
         else return
       }
       else if (k === 'h') this._togglePanel($('#panel').classList.contains('collapsed'))
-      else if (k === 'enter') { if (this.section.mode === 'fence') this.fenceDrawing = false }
       else return
       e.preventDefault()
     })
@@ -722,7 +896,7 @@ class App {
   }
 
   // ---------------------------------------------------------------- misc
-  _toast(msg) { let t = $('.toast'); if (!t) { t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status'); Object.assign(t.style, { position: 'absolute', left: '50%', top: '18px', transform: 'translateX(-50%)', background: 'var(--glass-strong)', border: '1px solid var(--line-strong)', borderRadius: '10px', padding: '8px 14px', zIndex: 50, fontSize: '13px', transition: 'opacity .3s', maxWidth: 'min(520px, 90vw)', textAlign: 'center' }); document.body.appendChild(t) } t.textContent = msg; t.style.opacity = 1; clearTimeout(this._toastT); this._toastT = setTimeout(() => t.style.opacity = 0, 3200) }
+  _toast(msg) { toast(msg) }
   _share() {
     this._syncUrl()
     const data = { title: 'Surat Underground', text: 'Beneath the Surat: groundwater, gas and the people who watch it', url: location.href }
@@ -760,12 +934,14 @@ class App {
     const q = new URLSearchParams()
     if (this.kiosk) q.set('kiosk', '1')
     if (this.appMode === 'story') { q.set('v', 'story'); q.set('ch', String(Math.max(0, this.story.i))); history.replaceState(null, '', `#${q.toString()}`); return }
-    q.set('v', 'explore')
+    q.set('v', 'explore'); q.set('ch', String(this.story.lastIndex))   // the chapter Explore came from, so a reload still finds its way back
     const c = this.viewer.controls, p = new THREE.Vector3(), t = new THREE.Vector3(); c.getPosition(p); c.getTarget(t)
     q.set('c', [p.x, p.y, p.z, t.x, t.y, t.z].map(v => v.toFixed(1)).join(','))
     q.set('e', this.state.exag); if (this.state.explode) q.set('x', this.state.explode)
     if (this.mode && this.mode !== 'formation') q.set('m', this.mode); if (this.contourIdx) q.set('k', this.contourIdx)
     const vis = [...this.model.layers.values()].map(L => L.visible ? '1' : '0').join(''); if (vis.includes('0')) q.set('l', vis)
+    if (this.modelState !== 'solid') q.set('md', this.modelState)
+    if (this._rnSel && !this.borePanel.root.hidden) q.set('rn', String(this._rnSel))
     if (this.section.mode === 'slice' || this.section.mode === 'slab') q.set('s', `${this.section.mode},${this.section.azimuth},${this.section.offset.toFixed(1)},${this.section.width}`)
     if (this.probe.column) q.set('p', `${this.probe.column.x.toFixed(0)},${this.probe.column.y.toFixed(0)}`)
     if (this.overlays) {
@@ -789,14 +965,18 @@ class App {
   _applyUrlState() {
     const h = location.hash.slice(1); if (!h) return null
     const q = new URLSearchParams(h); this._applying = true
-    const result = { mode: q.get('v') === 'explore' ? 'explore' : 'story', chapter: Number(q.get('ch') || 0) }
+    // a bare #rn=<number> is a bore link: Explore, with the bore selected (see _intro)
+    const mode = q.get('v') === 'explore' || (!q.get('v') && q.has('rn')) ? 'explore' : 'story'
+    const result = { mode, chapter: Number(q.get('ch') || 0), hadChapter: q.has('ch'), rn: q.get('rn') || null, hadView: q.has('md') || q.has('sf') || q.has('l') }
     try {
       if (result.mode === 'explore') {
+        if (q.has('ch')) this.story.lastIndex = result.chapter   // the chapter Explore came from (the round trip)
         if (q.get('e')) this.setExaggeration(Number(q.get('e')))
         if (q.get('x')) this.state.explode = Number(q.get('x'))
         if (q.get('m')) this.setMode(q.get('m'))
         if (q.get('k')) this.setContour(Number(q.get('k')))
         if (q.get('l')) { const v = q.get('l'); [...this.model.layers.values()].forEach((L, i) => this.model.setVisible(L.k, v[i] !== '0')) }
+        if (q.get('md')) this.setModelState(q.get('md'))
         if (q.get('s')) { const [mode, az, off, w] = q.get('s').split(','); this.section.azimuth = Number(az); this.section.offset = Number(off); this.section.width = Number(w); this._setCut(mode, false) }
         if (q.get('c')) { const v = q.get('c').split(',').map(Number); this.viewer.controls.setLookAt(v[0], v[1], v[2], v[3], v[4], v[5], false); this._urlHadCamera = true }
         if (q.get('p')) { const [x, y] = q.get('p').split(',').map(Number); setTimeout(() => this.probe.probeXY(x, y), 50) }
