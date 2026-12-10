@@ -5,10 +5,10 @@ import { BufferGeometry, BufferAttribute } from 'three'
 import { MeshBVH } from 'three-mesh-bvh'
 
 self.onmessage = (e) => {
-  const { id, k, nxn, nyn, x, y, top, bot, mask, cx, cy, wantBvh } = e.data
+  const { id, k, nxn, nyn, x, y, top, bot, mask, cx, cy, wantBvh, dem } = e.data
   try {
-    const out = buildLayer({ nxn, nyn, x, y, top, bot, mask, cx, cy })
-    const transfer = [out.position.buffer, out.normal.buffer, out.index.buffer, out.thick.buffer, out.kind.buffer]
+    const out = buildLayer({ nxn, nyn, x, y, top, bot, mask, cx, cy, dem })
+    const transfer = [out.position.buffer, out.normal.buffer, out.index.buffer, out.thick.buffer, out.kind.buffer, out.ground.buffer]
     let bvh = null
     if (wantBvh && out.index.length > 0) {
       const g = new BufferGeometry()
@@ -26,7 +26,7 @@ self.onmessage = (e) => {
   }
 }
 
-function buildLayer({ nxn, nyn, x, y, top, bot, mask, cx, cy }) {
+function buildLayer({ nxn, nyn, x, y, top, bot, mask, cx, cy, dem }) {
   const nxc = nxn - 1, nyc = nyn - 1
   const N = nxn * nyn
   // 1. nodes used by active cells -> compact vertex ids
@@ -59,6 +59,7 @@ function buildLayer({ nxn, nyn, x, y, top, bot, mask, cx, cy }) {
   const normal = new Float32Array(nvert * 3)
   const thick = new Float32Array(nvert)
   const kind = new Float32Array(nvert) // 0 top, 1 bottom, 2 wall
+  const ground = new Float32Array(nvert) // 1 where the top vertex is the land surface (top of the uppermost active layer)
   const ntri = ncell * 2 * 2 + nwall * 2
   const index = new Uint32Array(ntri * 3)
 
@@ -72,6 +73,7 @@ function buildLayer({ nxn, nyn, x, y, top, bot, mask, cx, cy }) {
     const w = NT + v
     position[w * 3] = px; position[w * 3 + 1] = py; position[w * 3 + 2] = zb
     thick[v] = th; thick[w] = th; kind[v] = 0; kind[w] = 1
+    if (dem && Math.abs(dem[n] - top[n]) < 0.6) ground[v] = 1
   }
   // 4. indices for top and bottom sheets (bottom reversed)
   let t = 0
@@ -146,5 +148,5 @@ function buildLayer({ nxn, nyn, x, y, top, bot, mask, cx, cy }) {
     const px = position[v * 3], py = position[v * 3 + 1], pz = position[v * 3 + 2]
     if (px < minx) minx = px; if (px > maxx) maxx = px; if (py < miny) miny = py; if (py > maxy) maxy = py; if (pz < minz) minz = pz; if (pz > maxz) maxz = pz
   }
-  return { position, normal, index: index.subarray(0, t).slice(), thick, kind, groups: { topEnd, wallStart: topEnd, wallEnd: t }, counts: { cells: ncell, verts: nvert, tris: t / 3, walls: nwall }, bbox: nvert ? [minx, miny, minz, maxx, maxy, maxz] : null }
+  return { position, normal, index: index.subarray(0, t).slice(), thick, kind, ground, groups: { topEnd, wallStart: topEnd, wallEnd: t }, counts: { cells: ncell, verts: nvert, tris: t / 3, walls: nwall }, bbox: nvert ? [minx, miny, minz, maxx, maxy, maxz] : null }
 }

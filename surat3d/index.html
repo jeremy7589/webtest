@@ -10,11 +10,11 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=IBM+Plex+Mono:wght@400;500&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23101827'/%3E%3Cpath d='M4 12c6-4 10 2 16-1s8-2 8 0v5c-6 2-10-3-16 0s-8 3-8 1z' fill='%23f2d335'/%3E%3Cpath d='M4 19c6-3 10 2 16-1s8-2 8 0v4H4z' fill='%232bb5b4'/%3E%3Cpath d='M4 23c6-2 10 2 16-1s8-1 8 1v5H4z' fill='%23d9546b'/%3E%3C/svg%3E" />
-  <script type="module" crossorigin src="./assets/index-G_MwRN7g.js"></script>
-  <link rel="modulepreload" crossorigin href="./assets/bvh-C2ccLxXG.js">
-  <link rel="modulepreload" crossorigin href="./assets/three-DhdYUy-b.js">
-  <link rel="modulepreload" crossorigin href="./assets/post-ADWUm0Tv.js">
-  <link rel="stylesheet" crossorigin href="./assets/index-DsNQzLkV.css">
+  <script type="module" crossorigin src="./assets/index-BPq8G2A8.js"></script>
+  <link rel="modulepreload" crossorigin href="./assets/bvh-DiVFYyQn.js">
+  <link rel="modulepreload" crossorigin href="./assets/three-DBTV_cvJ.js">
+  <link rel="modulepreload" crossorigin href="./assets/post-Bt0BL8N6.js">
+  <link rel="stylesheet" crossorigin href="./assets/index-Dr8C6jru.css">
 </head>
 <body>
   <div id="app">
@@ -26,9 +26,10 @@
     </header>
 
     <nav class="topbar" aria-label="Actions">
-      <button class="icon-btn" id="btn-tour" title="Guided tour (T)">
-        <svg viewBox="0 0 24 24"><path d="M12 2l2.6 6.3L21 9l-5 4.6L17.5 21 12 17.6 6.5 21 8 13.6 3 9l6.4-.7z"/></svg><span>Tour</span>
-      </button>
+      <div class="seg mode-switch" id="mode-switch" role="group" aria-label="Story or explore">
+        <button type="button" data-appmode="story" aria-pressed="true">Story</button>
+        <button type="button" data-appmode="explore" aria-pressed="false">Explore</button>
+      </div>
       <button class="icon-btn" id="btn-share" title="Copy a link to this view">
         <svg viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg><span>Share</span>
       </button>
@@ -78,10 +79,29 @@
           <div class="toggles">
             <label class="tog"><input type="checkbox" id="tg-terrain" checked /><span>Terrain</span></label>
             <label class="tog"><input type="checkbox" id="tg-towns" checked /><span>Towns</span></label>
-            <label class="tog"><input type="checkbox" id="tg-grid" checked /><span>MGA grid</span></label>
+            <label class="tog"><input type="checkbox" id="tg-grid" /><span>MGA grid</span></label>
             <label class="tog"><input type="checkbox" id="tg-faults" /><span>Faults</span></label>
             <label class="tog"><input type="checkbox" id="tg-xray" /><span>X-ray</span></label>
           </div>
+        </div>
+        <div class="ctl" id="overlay-ctls"><span>OGIA data</span>
+          <div class="toggles">
+            <label class="tog"><input type="checkbox" data-ov="cma" checked /><span>CMA boundary</span></label>
+            <label class="tog"><input type="checkbox" data-ov="tenures" /><span>Gas tenures</span></label>
+            <label class="tog"><input type="checkbox" data-ov="mines" /><span>Coal mines</span></label>
+            <label class="tog"><input type="checkbox" data-ov="basins" /><span>Basins</span></label>
+            <label class="tog"><input type="checkbox" data-ov="rivers" /><span>Rivers</span></label>
+            <label class="tog"><input type="checkbox" data-ov="highways" /><span>Highways</span></label>
+          </div>
+          <div class="toggles" style="margin-top:8px">
+            <label class="tog"><input type="checkbox" data-ov="csg" /><span>CSG wells</span></label>
+            <label class="tog"><input type="checkbox" id="tg-planned" /><span>incl. planned</span></label>
+            <label class="tog"><input type="checkbox" data-ov="wu" /><span>Water supply bores</span></label>
+            <label class="tog"><input type="checkbox" data-ov="reg" /><span>Affected bores</span></label>
+            <label class="tog"><input type="checkbox" id="tg-allbores" /><span>all registered bores</span></label>
+          </div>
+          <label class="ctl" id="year-ctl"><span>CSG wells producing by <b id="year-val">2025</b></span><input type="range" id="year" min="1995" max="2025" step="1" value="2025" /></label>
+          <div class="seg" id="csg-style"><button data-csg="operator" class="active">By operator</button><button data-csg="basin">By basin</button><button data-csg="formation">By formation</button></div>
         </div>
         <div class="ctl"><span>Basemap</span>
           <div class="seg" id="basemap-seg"><button data-bm="relief" class="active">Relief</button><button data-bm="topo">Topographic</button><button data-bm="none">None</button></div>
@@ -158,19 +178,42 @@
       <canvas id="s2d-canvas"></canvas>
     </div>
 
-    <div class="tour" id="tour" hidden>
-      <div class="tour-card">
-        <div class="tour-step" id="tour-step">1 / 6</div>
-        <h3 id="tour-title"></h3>
-        <p id="tour-text"></p>
-        <div class="row gap between"><button class="chip" id="tour-prev">‹ Back</button><button class="chip" id="tour-skip">Exit</button><button class="chip primary" id="tour-next">Next ›</button></div>
-      </div>
-    </div>
+    <section class="story" id="story" hidden aria-label="Story">
+      <article class="story-card">
+        <div class="story-kicker"></div>
+        <h2 class="story-title"></h2>
+        <div class="story-body"></div>
+        <div class="story-figure"></div>
+        <div class="story-key" aria-label="Key"></div>
+        <div class="story-stats"></div>
+        <div class="story-cta row gap wrap"></div>
+        <div class="story-foot">
+          <div class="story-source"></div>
+          <button type="button" class="story-explore" title="Open this view in Explore mode (T)">Explore this view</button>
+        </div>
+      </article>
+      <nav class="story-nav" aria-label="Chapters">
+        <button class="story-prev" type="button" aria-label="Previous chapter">‹</button>
+        <div class="story-rail" role="tablist"></div>
+        <span class="story-count mono"></span>
+        <button class="story-auto" type="button" title="Play automatically" aria-pressed="false">
+          <svg viewBox="0 0 24 24"><path d="M7 5v14l11-7z"/></svg>
+        </button>
+        <button class="story-next" type="button">Next</button>
+      </nav>
+      <div class="story-progress-track"><div class="story-progress"></div></div>
+    </section>
+
+    <aside class="bore-panel" id="bore-panel" hidden aria-label="Details">
+      <div class="bp-head"><div><div class="bp-title"></div><div class="bp-sub"></div></div><button class="icon-btn small bp-close" aria-label="Close">✕</button></div>
+      <div class="bp-body"></div>
+    </aside>
 
     <dialog class="modal" id="help" aria-labelledby="help-title">
       <div class="modal-card">
         <h3 id="help-title">Surat Underground</h3>
-        <p>A 3D explorer for the Office of Groundwater Impact Assessment (OGIA) 2017 regional geological model of the Surat Cumulative Management Area (Rev2B, exported from Petrel). 1836 × 2598 × 21 cells at 250 m, decimated to 1 km and 2 km for the web.</p>
+        <p>A story and a 3D explorer built on the Office of Groundwater Impact Assessment (OGIA) 2017 regional geological model of the Surat Cumulative Management Area (Rev2B, exported from Petrel; 1836 × 2598 × 21 cells at 250 m, decimated to 1 km and 2 km for the web) and on OGIA's public web layers behind the Surat CMA story map and the Underground Water Impact Report 2025.</p>
+        <p><b>Story</b> walks through thirteen chapters; each one sets up a view you can take over at any time with <em>Explore this view</em>. <b>Explore</b> opens the full toolkit: layers, cuts, probe and the OGIA data overlays. Add <code>#kiosk=1</code> to the address for a self-running public display that returns to the start after three minutes without input.</p>
         <table class="keys">
           <tr><td>Drag / scroll</td><td>Orbit, zoom (zoom to cursor), right-drag or two fingers to pan</td></tr>
           <tr><td><kbd>1</kbd> – <kbd>6</kbd></td><td>Camera presets</td></tr>
@@ -180,9 +223,9 @@
           <tr><td><kbd>[</kbd> <kbd>]</kbd></td><td>Vertical exaggeration</td></tr>
           <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>Move section plane</td></tr>
           <tr><td><kbd>H</kbd></td><td>Hide or show the panel</td></tr>
-          <tr><td><kbd>T</kbd></td><td>Guided tour</td></tr>
+          <tr><td><kbd>T</kbd></td><td>Story mode (← → to turn pages)</td></tr>
         </table>
-        <p class="hint">Data: OGIA (Queensland Government) 2017 Surat CMA geological model, as supplied. Basemap © State of Queensland (Department of Natural Resources and Mines, Manufacturing and Regional and Rural Development), CC BY 4.0. Surrounding terrain: Mapzen/AWS Terrarium tiles (SRTM). Coordinates GDA94 / MGA zone 55, elevations m AHD.</p>
+        <p class="hint">Data: OGIA (Queensland Government) 2017 Surat CMA geological model, as supplied; OGIA public ArcGIS Online layers (Surat CMA boundary, towns, highways, drainage, basins, petroleum and gas tenure and mining tenure for UWIR 2025, CSG production and plan, water use bore summary, bore register and predicted water levels, snapshot December 2025 to March 2026). Basemap © State of Queensland (Department of Natural Resources and Mines, Manufacturing and Regional and Rural Development), CC BY 4.0. Surrounding terrain: Mapzen/AWS Terrarium tiles (SRTM). Coordinates GDA94 / MGA zone 55, elevations m AHD. Predictions are OGIA model results and may be superseded; check the OGIA Bore Search Tool for the current status of any bore.</p>
         <div class="row gap between"><span class="hint" id="help-stats"></span><button class="chip primary" id="help-close">Close</button></div>
       </div>
     </dialog>
@@ -190,7 +233,7 @@
     <div class="loader" id="loader">
       <div class="loader-card">
         <div class="loader-title">Surat <em>Underground</em></div>
-        <div class="loader-sub">Assembling 21 formations from the OGIA 2017 geological model</div>
+        <div class="loader-sub">Assembling 21 formations and 90,000 wells and bores from OGIA's public data</div>
         <div class="progress"><div class="progress-bar" id="progress-bar"></div></div>
         <div class="loader-status mono" id="loader-status">Fetching manifest…</div>
         <div class="loader-strata" id="loader-strata"></div>
