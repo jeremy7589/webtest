@@ -1,8 +1,19 @@
 // Loader for the OGIA overlay snapshots packed by scripts/pack_overlays.py and pack_borets.py.
-// overlays.json: polygons, lines, towns, chart aggregates (scene km relative to the model centre)
-// points.bin.gz: CSG wells, water-use bores and the bore register as typed arrays
+// overlays.json: polygons, lines, towns, chart aggregates, lookups (scene km relative to the model centre)
+// points.bin.gz: CSG wells, water-use bores and the bore register as typed arrays (pack version 2 adds the
+//   production interval, installed depth, names, timeline start year and target layer of the wells, per year
+//   water use 1995..2024 and the geological model layer of every water bore)
 // borets.bin.gz: predicted drawdown (P5/P50/P95) per affected bore, annual step-hold
 import { fetchWithProgress, parseGeo3 } from './geo3.js'
+
+/** Decode a newline joined UTF-8 string array lazily: the split happens once, on the first lookup. */
+function lazyStrings(entry) {
+  let list = null
+  return (i) => {
+    if (!list) list = entry ? new TextDecoder().decode(entry.data).split('\n') : []
+    return list[i] || ''
+  }
+}
 
 export async function loadOverlays(base, onProgress) {
   const [ovRes, pts] = await Promise.all([
@@ -10,12 +21,33 @@ export async function loadOverlays(base, onProgress) {
     fetchWithProgress(`${base}/overlays/points.bin.gz`, onProgress),
   ])
   const { header, arrays } = parseGeo3(pts)
-  const A = (n) => arrays[n].data
+  const A = (n) => arrays[n] ? arrays[n].data : null
+  const wuYear0 = header.wuYears ? header.wuYears[0] : 1995
   const points = {
+    version: header.version || 1,
     counts: header.counts,
-    csg: { x: A('csg_x'), y: A('csg_y'), op: A('csg_op'), basin: A('csg_basin'), form: A('csg_form'), planned: A('csg_planned'), conv: A('csg_conv'), first: A('csg_first'), last: A('csg_last'), sum: A('csg_sum'), depth: A('csg_depth'), vol: A('csg_vol'), nyears: arrays.csg_vol.meta.shape[1] },
-    wu: { x: A('wu_x'), y: A('wu_y'), rn: A('wu_rn'), form: A('wu_form'), status: A('wu_status'), ml: A('wu_ml'), rate: A('wu_rate'), y0: A('wu_y0'), y1: A('wu_y1') },
-    reg: { x: A('reg_x'), y: A('reg_y'), rn: A('reg_rn'), cat: A('reg_cat'), impact: A('reg_impact'), mga: A('reg_mga'), purpose: A('reg_purpose'), status: A('reg_status'), form: A('reg_form'), conf: A('reg_conf'), u21: A('reg_u21'), iaa: A('reg_iaa'), laa: A('reg_laa'), drilled: A('reg_drilled') },
+    csg: {
+      x: A('csg_x'), y: A('csg_y'), op: A('csg_op'), basin: A('csg_basin'), form: A('csg_form'), planned: A('csg_planned'), conv: A('csg_conv'), first: A('csg_first'), last: A('csg_last'), sum: A('csg_sum'), depth: A('csg_depth'), vol: A('csg_vol'), nyears: arrays.csg_vol.meta.shape[1],
+      year0: header.csgYears ? header.csgYears[0] : 1995,
+      // v2: production interval (m below ground, 0 unknown), installed depth (m), timeline start year
+      // (existing: first production, 0 unknown; planned: tenure commencement, at least 2026, 2030 outside a tenure),
+      // geological model layer k of the target formation (255 unknown)
+      inlet0: A('csg_inlet0'), inlet1: A('csg_inlet1'), installed: A('csg_installed'), start: A('csg_start'), target: A('csg_target'),
+      /** Well name (BORE_NAME) for point i, decoded on first use. */
+      name: lazyStrings(arrays.csg_names),
+      /** Tenure holder bore id where it differs from the name, else ''. */
+      hid: lazyStrings(arrays.csg_hid),
+    },
+    wu: {
+      x: A('wu_x'), y: A('wu_y'), rn: A('wu_rn'), form: A('wu_form'), status: A('wu_status'), ml: A('wu_ml'), rate: A('wu_rate'), y0: A('wu_y0'), y1: A('wu_y1'),
+      // v2: ML x10 per year (row i, column year - year0), any pumping stored as at least 1; model layer k and sub interval
+      vol: A('wu_vol'), nyears: arrays.wu_vol ? arrays.wu_vol.meta.shape[1] : 0, year0: wuYear0, k: A('wu_k'), sub: A('wu_sub'),
+    },
+    reg: {
+      x: A('reg_x'), y: A('reg_y'), rn: A('reg_rn'), cat: A('reg_cat'), impact: A('reg_impact'), mga: A('reg_mga'), purpose: A('reg_purpose'), status: A('reg_status'), form: A('reg_form'), conf: A('reg_conf'), u21: A('reg_u21'), iaa: A('reg_iaa'), laa: A('reg_laa'), drilled: A('reg_drilled'),
+      // v2: geological model layer k of the dominant formation (255 unknown) and sub interval code
+      k: A('reg_k'), sub: A('reg_sub'),
+    },
   }
   return { ...ovRes, points }
 }
