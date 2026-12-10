@@ -20,9 +20,25 @@ export function createSharedUniforms() {
     uRamp: { value: rampTexture('batlow') },
     uContour: { value: 0 },            // metres, 0 = off
     uWallDarken: { value: 0.88 },
-    uGround: { value: null },           // optional ground DEM texture for depth mode
     uHighlight: { value: 0 },
+    // overlay fills (tenures, mines, CMA) drawn into a canvas texture in map space, painted on the land surface only
+    uOverlay: { value: null },
+    uOverlayOn: { value: 0 },
+    uOverlayBounds: { value: new THREE.Vector4(-1, -1, 1, 1) }, // x0, y0, x1, y1 in scene km
   }
+}
+
+/** GLSL snippets shared by the layer material and the context terrain so overlays look identical on both. */
+export const OVERLAY_GLSL = {
+  uniforms: `uniform sampler2D uOverlay; uniform float uOverlayOn; uniform vec4 uOverlayBounds; varying vec2 vWorldXY;`,
+  vertex: `vWorldXY = (modelMatrix * vec4(position, 1.0)).xy;`,
+  apply: `if (uOverlayOn > 0.0) {
+          vec2 ouv = (vWorldXY - uOverlayBounds.xy) / (uOverlayBounds.zw - uOverlayBounds.xy);
+          if (all(greaterThan(ouv, vec2(0.0))) && all(lessThan(ouv, vec2(1.0)))) {
+            vec4 o = texture2D(uOverlay, ouv);
+            base = mix(base, o.rgb, o.a * uOverlayOn);
+          }
+        }`,
 }
 
 export function createLayerMaterial(color, shared, opts = {}) {
@@ -39,15 +55,17 @@ export function createLayerMaterial(color, shared, opts = {}) {
     shader.uniforms.uHighlight = mat.userData.uHighlight
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
-        attribute float aThick; attribute float aKind;
-        varying float vElev; varying float vThick; varying float vKind;`)
+        attribute float aThick; attribute float aKind; attribute float aGround;
+        varying float vElev; varying float vThick; varying float vKind; varying float vGround; varying vec2 vWorldXY;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-        vElev = position.z * 1000.0; vThick = aThick; vKind = aKind;`)
+        vElev = position.z * 1000.0; vThick = aThick; vKind = aKind; vGround = aGround;
+        ${OVERLAY_GLSL.vertex}`)
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         uniform int uMode; uniform vec2 uRange; uniform sampler2D uRamp; uniform float uContour;
         uniform float uWallDarken; uniform vec3 uLayerColor; uniform float uHighlight;
-        varying float vElev; varying float vThick; varying float vKind;
+        uniform sampler2D uOverlay; uniform float uOverlayOn; uniform vec4 uOverlayBounds;
+        varying float vElev; varying float vThick; varying float vKind; varying float vGround; varying vec2 vWorldXY;
         vec3 rampColor(float t) { return texture2D(uRamp, vec2(clamp(t, 0.001, 0.999), 0.5)).rgb; }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         vec3 base = uLayerColor;
@@ -61,6 +79,7 @@ export function createLayerMaterial(color, shared, opts = {}) {
           line *= 1.0 - smoothstep(0.15, 0.45, aw);   // fade where contours would merge into solid dark
           base = mix(base, base * 0.45, line * 0.85);
         }
+        if (vGround > 0.5) { ${OVERLAY_GLSL.apply} }
         base = mix(base, vec3(1.0), uHighlight * 0.35);
         diffuseColor.rgb = base;`)
   }
