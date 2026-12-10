@@ -1,0 +1,152 @@
+// Data tab: OGIA's layers in four quiet groups (boundaries, industry, wells and bores, display). Each row is a
+// swatch, a name and an eye; a row's options (colour rule, 3D depth, planned wells, size by water, affected or all
+// bores) appear only while it is on, and the rarely used ones sit behind a chevron. The panel keeps the data-ov
+// checkbox contract (applyChapter and the URL state call sync() to reflect the scene) and owns the legend keys that
+// replace the stratigraphy legend in Explore while a categorical layer is on.
+import { HOLDER_COLORS, OP_COLORS, BASIN_COLORS, CAT_COLORS, PURPOSE_COLORS, CSG_FORM_COLORS, WU_FORM_COLORS, WU_VOLUME_COLORS, STOPPED_COLOR, FALLBACK_COLOR } from '../scene/palette.js'
+
+/** Operator codes of the CSG layer (lookups.operators) to the names OGIA's story map uses. */
+export const OPERATOR_NAMES = { SANTOS: 'Santos (GLNG)', ORIGIN: 'Origin Energy (APLNG)', QGC: 'QGC (Shell)', ARROW: 'Arrow Energy', SENEX: 'Senex Energy', AGL: 'AGL', ARMOUR: 'Armour Energy', BRIDGEPORT: 'Bridgeport Energy' }
+/** Mine fill colours by OGIA mine status (the same values redrawFills paints). */
+export const MINE_STATUS_COLORS = { Operational: 'rgba(255,99,71,0.9)', Proposed: 'rgba(255,171,64,0.8)', 'Care and maintenance': 'rgba(200,120,80,0.85)' }
+export const BASIN_FILL_COLORS = { 'Surat Basin': '#19b3a6', 'Bowen Basin': '#e8a33d', other: '#8d99ae' }
+/** Register categories (lookups.cat) in plain words. */
+export const CAT_LABELS = { 'Not listed': 'not predicted to be affected', 'IAA (UWIR 2025)': 'affected within 3 years (UWIR 2025)', 'LAA (UWIR 2025)': 'affected long term (UWIR 2025)', 'IAA (Previous UWIR) net': 'affected within 3 years (earlier UWIR)', 'LAA (Previous UWIR)': 'affected long term (earlier UWIR)' }
+export const PURPOSE_LABELS = { 'not specified': 'purpose not specified', 'P&G Ex.': 'petroleum and gas exploration' }
+const POINT_KEYS = ['csg', 'wu', 'reg']
+const fmt = (v) => Number.isFinite(v) ? v.toLocaleString('en-AU') : ''
+
+export class DataPanel {
+  /**
+   * @param root the Data tab pane
+   * @param legendEl the #legend box (shared with the LayerPanel, which yields to this panel's keys through legendOverride)
+   */
+  constructor({ root, legendEl, app, layerPanel }) {
+    this.root = root; this.legendEl = legendEl; this.app = app; this.layerPanel = layerPanel
+    this.items = new Map()
+    for (const el of root.querySelectorAll('.ditem')) this.items.set(el.dataset.key, el)
+    this._wire()
+    if (layerPanel) layerPanel.legendOverride = () => this.renderKeys()
+    // the bore panel keeps clear of the legend: its height goes into a CSS variable
+    if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => this._measureLegend()).observe(legendEl)
+  }
+
+  get overlays() { return this.app.overlays }
+
+  _wire() {
+    const app = this.app, root = this.root
+    for (const cb of root.querySelectorAll('[data-ov]')) cb.addEventListener('change', () => app.setOverlay(cb.dataset.ov, cb.checked))
+    for (const b of root.querySelectorAll('.dchev')) b.addEventListener('click', () => { const it = b.closest('.ditem'); const on = !it.classList.contains('expanded'); it.classList.toggle('expanded', on); b.setAttribute('aria-expanded', on) })
+    for (const seg of root.querySelectorAll('[data-style]')) {
+      for (const b of seg.querySelectorAll('button')) b.addEventListener('click', () => {
+        const key = seg.dataset.style, v = b.dataset.v
+        if (key === 'regfilter') app.setRegFilter(v === 'affected'); else app.setPointStyle(key, v)
+      })
+    }
+    for (const cb of root.querySelectorAll('[data-d3]')) cb.addEventListener('change', () => app.set3D(cb.dataset.d3, cb.checked))
+    const planned = root.querySelector('#tg-planned'); if (planned) planned.addEventListener('change', () => app.setShowPlanned(planned.checked))
+    const sizevol = root.querySelector('#tg-sizevol'); if (sizevol) sizevol.addEventListener('change', () => app.setSizeByVolume(sizevol.checked))
+    const drilled = root.querySelector('#tg-drilled'); if (drilled) drilled.addEventListener('change', () => app.setRegByDrilled(drilled.checked))
+    const size = root.querySelector('#wellsize'); if (size) size.addEventListener('input', () => app.setWellSize(Number(size.value)))
+    const only = root.querySelector('#data-surface-only'); if (only) only.addEventListener('click', () => app.surfaceOnly())
+  }
+
+  /** Default 3D choice for a set when its row is turned on by hand: the Data tab checkbox (CSG on, the 30k bore sets off). */
+  wants3D(key) { const cb = this.root.querySelector(`[data-d3="${key}"]`); return !!(cb && cb.checked) }
+
+  /** Counts in the row captions and legend notes come from the pack's aggregates, never from copy. */
+  fillCounts() {
+    const D = this.app.data; if (!D || this.counts) return
+    const A = D.agg || {}, bc = A.boreCounts || {}, cum = A.csgWellsCumulative || {}
+    const total = bc.total || (D.points.reg ? D.points.reg.cat.length : 0), listed = bc.byCat ? total - (bc.byCat['Not listed'] || 0) : 0
+    this.counts = { regTotal: total, regListed: listed, wu: A.wuBoreCount || (D.points.wu ? D.points.wu.x.length : 0), csgExisting: cum.existingTotal || 0, csgPlanned: cum.plannedTotal || 0, tenures: D.tenures.length, mines: new Set(D.mines.map(m => m.project)).size, towns: D.towns.length }
+    const c = this.counts
+    const cap = (key, text) => { const el = this.root.querySelector(`.ditem[data-key="${key}"] .dnm small`); if (el) el.textContent = text }
+    cap('reg', `${fmt(c.regListed)} listed as affected, or all ${fmt(c.regTotal)}`)
+    cap('wu', `${fmt(c.wu)} bores with recorded use`)
+    cap('csg', `${fmt(c.csgExisting)} existing wells and ${fmt(c.csgPlanned)} planned`)
+    cap('tenures', `${fmt(c.tenures)} tenures by holder; click one for its wells`)
+    cap('mines', `${c.mines === 7 ? 'seven' : fmt(c.mines)} open cut mines with their names`)
+    cap('towns', `${fmt(c.towns)} places with their names`)
+  }
+
+  /** Reflect the scene state in every control (no events fire). */
+  sync() {
+    const ov = this.overlays; if (!ov) return
+    this.fillCounts()
+    for (const cb of this.root.querySelectorAll('[data-ov]')) { const on = !!ov.visible[cb.dataset.ov]; cb.checked = on; const it = cb.closest('.ditem'); if (it) it.classList.toggle('on', on) }
+    const act = (key, v) => { const seg = this.root.querySelector(`[data-style="${key}"]`); if (seg) for (const b of seg.querySelectorAll('button')) b.classList.toggle('active', b.dataset.v === v) }
+    act('csg', ov.pointMode.csg); act('wu', ov.pointMode.wu); act('reg', ov.pointMode.reg); act('regfilter', ov.regAffectedOnly ? 'affected' : 'all')
+    for (const cb of this.root.querySelectorAll('[data-d3]')) cb.checked = ov.is3D(cb.dataset.d3)
+    const planned = this.root.querySelector('#tg-planned'); if (planned) planned.checked = ov.showPlanned
+    const sizevol = this.root.querySelector('#tg-sizevol'); if (sizevol) sizevol.checked = ov.sizeByVolume
+    const drilled = this.root.querySelector('#tg-drilled'); if (drilled) drilled.checked = !!ov.columns.regByDrilled
+    const size = this.root.querySelector('#wellsize'); if (size) { size.value = ov.wellSize; const v = this.root.querySelector('#wellsize-val'); if (v) v.textContent = `${ov.wellSize} m` }
+    // rows with hidden options expand themselves when one of those options is on, so the state is never invisible
+    const csg = this.items.get('csg'); if (csg && (ov.showPlanned || ov.sizeByVolume)) csg.classList.add('expanded')
+    const reg = this.items.get('reg'); if (reg && (ov.pointMode.reg !== 'category' || ov.columns.regByDrilled)) reg.classList.add('expanded')
+    for (const it of this.items.values()) { const b = it.querySelector('.dchev'); if (b) b.setAttribute('aria-expanded', it.classList.contains('expanded')) }
+    this.updateHint()
+    this.renderLegend()
+  }
+
+  /** The columns go down into the model: say so while every formation hides them. */
+  updateHint() {
+    const el = this.root.querySelector('#data-model-hint'); if (!el) return
+    const app = this.app, ov = this.overlays
+    let visibleLayers = 0; for (const L of app.model.layers.values()) if (L.visible && L.opacity > 0.5) visibleLayers++
+    el.hidden = !(ov && ov.any3D() && !app.surface && !app.xray && !app.ghost && visibleLayers >= 3)
+  }
+
+  // --- legend ------------------------------------------------------------------
+  renderLegend() { if (this.layerPanel) this.layerPanel.renderLegend(); else this.renderKeys() }
+  _measureLegend() { const h = this.legendEl.offsetHeight; document.documentElement.style.setProperty('--legend-h', `${h > 0 ? h + 12 : 0}px`) }
+
+  /** Colour keys of the categorical layers that are on (Explore only). Returns false when the stratigraphy legend should show instead. */
+  renderKeys() {
+    const app = this.app, ov = this.overlays, D = app.data
+    if (!ov || !D || app.appMode !== 'explore') return false
+    const L = D.lookups, sections = []
+    const key = (title, rows, note) => sections.push(`<div class="lkey"><h4>${title}</h4><div class="key">${rows.map(([c, label, cls]) => `<span><i class="${cls || ''}" style="${cls === 'hollow' ? `color:${c}` : `background:${c}`}"></i>${label}</span>`).join('')}</div>${note ? `<div class="note">${note}</div>` : ''}</div>`)
+    if (ov.visible.tenures) {
+      const counts = new Map(); for (const t of D.tenures) counts.set(t.holder, (counts.get(t.holder) || 0) + 1)
+      const rows = [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([h]) => [HOLDER_COLORS[h] || HOLDER_COLORS.Other, h])
+      key('Petroleum and gas tenure', rows, 'Responsible tenure holder, UWIR 2025. Click a tenure for its wells.')
+    }
+    if (ov.visible.mines) key('Coal mines', Object.entries(MINE_STATUS_COLORS).map(([s, c]) => [c, s.toLowerCase()]), 'Mining leases, October 2025.')
+    if (ov.visible.basins) key('Basins', [[BASIN_FILL_COLORS['Surat Basin'], 'Surat Basin'], [BASIN_FILL_COLORS['Bowen Basin'], 'Bowen Basin'], [BASIN_FILL_COLORS.other, 'Clarence-Moreton, Mulgildie, alluvium']], 'Dashed outlines. Click a basin for its target formations.')
+    if (ov.visible.csg) {
+      const P = D.points.csg, mode = ov.pointMode.csg, rows = []
+      if (mode === 'basin') rows.push([BASIN_COLORS[0], 'Surat Basin well'], [BASIN_COLORS[1], 'Bowen Basin well'])
+      else if (mode === 'formation') L.csgFormations.forEach((f, i) => rows.push([CSG_FORM_COLORS[i] || FALLBACK_COLOR, f]))
+      else L.operators.forEach((o, i) => { if (OP_COLORS[i]) rows.push([OP_COLORS[i], OPERATOR_NAMES[o] || o]) })
+      if (ov.year < 9000) rows.push([STOPPED_COLOR, 'stopped producing before the year shown'])
+      if (ov.showPlanned) rows.push(['#cfd8e6', ov.is3D('csg') ? 'planned well (ghost until its start year)' : 'planned well', 'hollow'])
+      const notes = []
+      if (ov.is3D('csg')) notes.push('Columns reach each well\'s recorded depth; the wider sleeve is its production interval.')
+      if (ov.sizeByVolume) notes.push('Width follows the water produced in the year shown.')
+      key(`CSG wells by ${mode === 'operator' ? 'operator' : mode === 'basin' ? 'basin' : 'target formation'}`, rows, notes.join(' '))
+    }
+    if (ov.visible.wu) {
+      const P = D.points.wu, mode = ov.pointMode.wu, rows = []
+      if (mode === 'volume') rows.push([WU_VOLUME_COLORS.high, 'more than 1,000 ML on record'], [WU_VOLUME_COLORS.mid, '100 to 1,000 ML'], [WU_VOLUME_COLORS.low, 'under 100 ML'])
+      else {
+        const counts = new Map(); for (let i = 0; i < P.form.length; i++) counts.set(P.form[i], (counts.get(P.form[i]) || 0) + 1)
+        const top = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8)
+        for (const [f] of top) rows.push([WU_FORM_COLORS[f] || FALLBACK_COLOR, L.wuFormations[f]])
+        if (counts.size > top.length) rows.push([FALLBACK_COLOR, 'other aquifers'])
+      }
+      key(`Water supply bores by ${mode === 'volume' ? 'volume' : 'source aquifer'}`, rows, ov.is3D('wu') ? 'Drawn to the aquifer each bore draws from, as the model places it; width follows the water pumped.' : 'Size follows the water on record.')
+    }
+    if (ov.visible.reg) {
+      const mode = ov.pointMode.reg, rows = []
+      if (mode === 'purpose') L.purpose.forEach((p, i) => rows.push([PURPOSE_COLORS[i] || FALLBACK_COLOR, PURPOSE_LABELS[p] || p.toLowerCase()]))
+      else L.cat.forEach((c, i) => { if (i === 0 && ov.regAffectedOnly) return; rows.push([CAT_COLORS[i], CAT_LABELS[c] || c]) })
+      const c = this.counts || {}
+      key(`Bore register by ${mode === 'purpose' ? 'purpose' : 'category'}`, rows, ov.is3D('reg') ? 'Drawn to the aquifer each bore draws from, as the model places it.' : (ov.regAffectedOnly ? `${fmt(c.regListed)} bores on the UWIR lists of affected bores. Click one for its predicted drop.` : `All ${fmt(c.regTotal)} registered bores.`))
+    }
+    if (!sections.length) return false
+    this.legendEl.innerHTML = sections.join('')
+    return true
+  }
+}

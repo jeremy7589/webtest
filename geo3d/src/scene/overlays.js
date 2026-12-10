@@ -281,6 +281,8 @@ export class OverlayLayer extends THREE.EventDispatcher {
   is3D(key) { return !!this.d3[key] }
   /** True when at least one visible point set is drawn as columns. */
   any3D() { return POINT_KEYS.some(k => this.d3[k] && this.visible[k]) }
+  /** True when a polygon layer (mines, tenures, basins, CMA) is on, so hover and click can test polygons. */
+  anyPolygonOn() { return POLYGON_KINDS.some(k => this.visible[k]) }
   /** Timeline year 1995..2060, ALL_YEARS (9999) for everything; drives sprites and columns together. */
   setYear(y) { this.year = y; for (const p of Object.values(this.points)) p.material.uniforms.uYear.value = y; this.columns.setYear(y); this.viewer.requestRender() }
   setShowPlanned(on) { this.showPlanned = !!on; this.points.csg.material.uniforms.uShowPlanned.value = on ? 1 : 0; this.columns.setShowPlanned(this.showPlanned); this.viewer.requestRender() }
@@ -339,9 +341,9 @@ export class OverlayLayer extends THREE.EventDispatcher {
    * Top most polygon under a ground location (scene km): { kind: 'mines' | 'tenures' | 'basins' | 'cma', index } or null.
    * Only layers that are on are tested unless visibleOnly is false.
    */
-  polygonAt(x, y, { visibleOnly = true } = {}) {
+  polygonAt(x, y, { visibleOnly = true, kinds = POLYGON_KINDS } = {}) {
     if (!this._polys) this._buildPolygonIndex()
-    for (const kind of POLYGON_KINDS) {
+    for (const kind of kinds) {
       if (visibleOnly && !this.visible[kind]) continue
       const feats = this._polys[kind]
       for (let f = 0; f < feats.length; f++) {
