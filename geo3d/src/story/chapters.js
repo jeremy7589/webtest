@@ -31,7 +31,7 @@ const OPERATOR = { SANTOS: ['Santos', 'Santos (GLNG)'], ORIGIN: ['Origin', 'Orig
 export const CHAPTERS = [
   {
     id: 'cover', kicker: 'Surat Cumulative Management Area · Queensland', title: 'Beneath the Surat',
-    body: `<p class="lead">Under the farms, towns and gas fields of southern Queensland lies one of the most closely watched groundwater systems in the world.</p><p>This is a journey down through it: twenty-one layers of rock, the water they hold, the wells that reach it, and the people whose job is to watch.</p><p class="muted">Thirteen short chapters, about five minutes. Use the arrows, swipe, or press →. Any view can be explored freely.</p>`,
+    body: `<p class="lead">Under the farms, towns and gas fields of southern Queensland lies one of Australia's most closely watched groundwater systems.</p><p>This is a journey down through it: twenty-one layers of rock, the water they hold, the wells that reach it, and the people whose job is to watch.</p><p class="muted">Thirteen short chapters, about five minutes. Use the arrows, swipe, or press →. Any view can be explored freely.</p>`,
     state: S({ overlays: { cma: true, towns: true, rivers: true } }), camera: { preset: 'cover' }, duration: 14,
     cta: [{ label: 'Begin the story', primary: true, action: (app, eng) => eng.next() }, { label: 'Explore freely', action: (app) => app.enterExplore() }],
     source: 'Built from public OGIA data: the 2017 geological model and the layers behind the Surat CMA story map (2025)',
@@ -61,7 +61,7 @@ export const CHAPTERS = [
   },
   {
     id: 'coal', kicker: 'Chapter 4', title: 'The coal seams',
-    body: `<p class="lead">Coal seam gas is held in the coal by the pressure of the water around it.</p><p>To release the gas, that water is pumped out. In the Surat Basin the target is the <b>Walloon Coal Measures</b>, which gas wells reach 200 to 1,000 metres down. In the Bowen Basin it is the deeper <b>Bandanna Formation</b>.</p><p>The two coal-bearing formations are shown alone and lifted apart so their shapes can be read.</p>`,
+    body: `<p class="lead">Coal seam gas is held in the coal by the pressure of the water around it.</p><p>To release the gas, that water is pumped out. In the Surat Basin the target is the <b>Walloon Coal Measures</b>, hundreds of metres below the surface. In the Bowen Basin it is the deeper <b>Bandanna Formation</b>.</p><p>The two coal-bearing formations are shown alone and lifted apart so their shapes can be read.</p>`,
     key: [{ color: '#f4a261', label: 'Walloon Coal Measures (Surat Basin)', shape: 'sq' }, { color: '#e63946', label: 'Bandanna Formation (Bowen Basin)', shape: 'sq' }],
     state: S({ layers: [10, 20], palette: 'coal', explode: 18, overlays: { cma: true, towns: true } }), camera: { preset: 'coal' }, duration: 20,
     source: 'OGIA, Surat CMA story map (October 2025); OGIA 2017 geological model',
@@ -76,8 +76,8 @@ export const CHAPTERS = [
   },
   {
     id: 'wells', kicker: 'Chapter 6', title: 'Thirty years of wells',
-    body: `<p class="lead">Coal seam gas has been produced here since the mid 1990s.</p><p>Development took off after 2013, when the export gas plants at Gladstone were built. Around <b>11,000 wells</b> now produce gas and water, and operators plan roughly <b>10,000 more</b>: about <b>21,000 by 2060</b>.</p><p>Watch them appear, year by year. Hollow rings are wells still to be drilled.</p>`,
-    figure: (app) => { const a = app.data.agg.csgWellsCumulative; return stackedAreaChart({ years: a.years, series: [{ name: 'Surat Basin', color: BASIN_COLORS[0], values: a.surat }, { name: 'Bowen Basin', color: BASIN_COLORS[1], values: a.bowen }], unit: 'wells in production, cumulative', bars: true, markYear: 2024 }) },
+    body: `<p class="lead">Coal seam gas has been produced here since the mid 1990s.</p><p>Development took off from 2013 as the export gas plants at Gladstone were built. Around <b>11,000 wells</b> now produce gas and water, and operators plan roughly <b>10,000 more</b>: about <b>21,000 by 2060</b>.</p><p>Watch them appear, year by year. Hollow rings are wells still to be drilled.</p>`,
+    figure: (app) => { const a = app.data.agg.csgWellsCumulative; return stackedAreaChart({ years: a.years, series: [{ name: 'Surat Basin', color: BASIN_COLORS[0], values: a.surat }, { name: 'Bowen Basin', color: BASIN_COLORS[1], values: a.bowen }], unit: 'producing wells, cumulative', bars: true, markYear: 2024 }) },
     key: [...KEY_BASIN, { color: '#cfd8e6', label: 'planned well', shape: 'hollow' }],
     state: S({ overlays: { cma: true, towns: true, csg: true }, csgYear: 1995, csgStyle: 'basin' }), camera: { preset: 'gasfields' }, duration: 26,
     animate: (app, eng) => app.timelapse(1995, 2025, 11000, () => { app.overlays.setShowPlanned(true) }),
@@ -127,7 +127,7 @@ export const CHAPTERS = [
   },
   {
     id: 'aem', kicker: 'Chapter 12', title: 'Under the Condamine',
-    body: `<p class="lead">How connected is the Condamine Alluvium to the coal seams beneath it?</p><p>In May 2023 OGIA flew a helicopter electromagnetic survey (SkyTEM) along 2,200 line kilometres between Dalby and Cecil Plains, mapping electrical conductivity in the top 200 metres. It sharpened the picture of the <b>Horrane Fault</b> and of the clay-rich zone that separates the alluvium from the coal.</p><p>The verdict so far: connection is low and localised, a predicted net loss of about <b>920 megalitres a year</b> from the alluvium, and no measurable effect on its water levels yet.</p>`,
+    body: `<p class="lead">How connected is the Condamine Alluvium to the coal seams beneath it?</p><p>In May 2023 OGIA flew a helicopter electromagnetic survey (SkyTEM) along 2,200 line kilometres between Dalby and Cecil Plains, mapping electrical conductivity in the top 200 metres. It sharpened the picture of the <b>Horrane Fault</b>, which runs further south than earlier seismic mapping showed, and of the layers in the top 200 metres.</p><p>The verdict so far: connection is low and localised, a predicted net loss of about <b>920 megalitres a year</b> from the alluvium, and no measurable effect on its water levels yet.</p>`,
     cta: [{ label: 'Open the AEM tool', href: TOOLS.aem }],
     key: [{ color: '#f2d335', label: 'alluvium and basalt (Cenozoic)', shape: 'sq' }, { color: '#e1a8d2', label: 'Springbok Sandstone', shape: 'sq' }, { color: '#d6c3a5', label: 'Walloon Coal Measures', shape: 'sq' }, { color: '#2bb5b4', label: 'Hutton Sandstone', shape: 'sq' }],
     state: S({ exag: 25, section: { mode: 'slice', azimuth: 90, through: 'cecilplains' }, overlays: { cma: false, towns: true, rivers: true } }), camera: { preset: 'condamine-cut' }, duration: 24,
@@ -135,8 +135,8 @@ export const CHAPTERS = [
   },
   {
     id: 'next', kicker: 'Chapter 13', title: 'What happens next',
-    body: `<p class="lead">The UWIR 2025 was approved on 11 March 2026 and took effect on 1 May 2026.</p><p>It sets the monitoring that must happen: <b>888</b> water level and chemistry points plus about 3,100 complementary sites. It names <b>51 spring groups</b> and <b>84 watercourse reaches</b> to protect, and the company responsible for each affected bore. Gas production is scheduled to wind down around 2065; the groundwater will take far longer to settle.</p><p>This is where the story hands over to you.</p>`,
-    stats: [{ value: 888, label: 'monitoring points' }, { value: 51, label: 'spring groups watched' }, { value: 84, label: 'watercourse locations' }],
+    body: `<p class="lead">The UWIR 2025 was approved on 11 March 2026 and took effect on 1 May 2026.</p><p>It sets the monitoring that must happen: <b>888</b> water level and chemistry points plus about 3,100 complementary sites. It lists <b>51 spring groups</b> and <b>84 watercourse locations</b> where pressure may fall, and the company responsible for each affected bore. Gas production is scheduled to wind down around 2065; the groundwater will take far longer to settle.</p><p>This is where the story hands over to you.</p>`,
+    stats: [{ value: 888, label: 'monitoring points' }, { value: 51, label: 'spring groups listed' }, { value: 84, label: 'watercourse locations listed' }],
     cta: [{ label: 'Explore the model', primary: true, action: (app) => app.enterExplore() }, { label: 'Bore search tool', href: TOOLS.bore }, { label: 'Water data explorer', href: TOOLS.water }, { label: 'OGIA', href: OGIA }],
     key: [...KEY_BASIN, { color: CAT_COLORS[1], label: 'affected bore' }],
     state: S({ overlays: { cma: true, towns: true, csg: true, reg: true }, regAffectedOnly: true, csgStyle: 'basin' }), camera: { preset: 'overview' }, duration: 30,
