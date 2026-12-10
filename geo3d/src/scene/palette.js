@@ -23,9 +23,16 @@ export function colourOf(css) {
   return c
 }
 
+// Basin of each target formation in lookups.csgFormations order (Walloon, Bandanna, Cattle Creek, Precipice, Clematis,
+// Evergreen): the layer's OGIA_BASIN is unassigned for every planned well, so the colour by basin falls back to the
+// basin its target formation belongs to. The popup still reports the layer's own basin field.
+const FORM_BASIN = [0, 1, 1, 0, 1, 0]
+/** Basin index of a CSG well for colouring: the layer's basin, else the basin of its target formation. */
+export function csgBasinOf(P, i) { const b = P.basin[i]; return b < 2 ? b : (FORM_BASIN[P.form[i]] ?? b) }
+
 /** CSG wells: operator (default) | basin | formation. */
 export function csgColourFn(P, mode = 'operator') {
-  if (mode === 'basin') return (i) => colourOf(BASIN_COLORS[P.basin[i]] || FALLBACK_COLOR)
+  if (mode === 'basin') return (i) => colourOf(BASIN_COLORS[csgBasinOf(P, i)] || FALLBACK_COLOR)
   if (mode === 'formation') return (i) => colourOf(CSG_FORM_COLORS[P.form[i]] || FALLBACK_COLOR)
   return (i) => colourOf(OP_COLORS[P.op[i]] || FALLBACK_COLOR)
 }

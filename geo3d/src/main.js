@@ -137,6 +137,10 @@ class App {
     $$('#mode-switch button').forEach(b => b.setAttribute('aria-pressed', b.dataset.appmode === 'explore'))
     if (this.story.active) this.story.stop()
     if (this._cancelAnim) { this._cancelAnim(); this._cancelAnim = null }
+    // a chapter's faded markers (pointOpacity) have no control in the Data tab, so Explore starts at full opacity;
+    // the timeline bar now carries the year, so the HUD's time lapse line can go
+    if (this.overlays) for (const k of POINT_KEYS) this.overlays.setPointOpacity(k, 1)
+    this.hud.setReadout('')
     if (!isMobile) this._togglePanel(true)
     if (fromStory) this._toast('Explore mode: the panel on the left has layers, OGIA data, cuts and the probe. Press T to return to the story.')
     this.dataPanel.sync(); this._updateTimeline()
@@ -147,11 +151,13 @@ class App {
   applyChapter(c, { direction } = {}) {
     const st = c.state; this._applying = true
     if (this._cancelAnim) { this._cancelAnim(); this._cancelAnim = null }
+    this.hud.setReadout('')
     this.borePanel.hide(); this.probe.clear(); if (this.probe.enabled) this.setProbe(false)
     // layers
     if (st.layers === 'all') this.model.setAllVisible(true)
     else if (st.layers === 'none') this.model.setAllVisible(false)
     else for (const L of this.model.layers.values()) this.model.setVisible(L.k, st.layers.includes(L.k))
+    if (st.surface) this.model.setAllVisible(false)   // surface mode: the ground footprint stands in for the formations
     if (this.xray !== !!st.xray) this.setXray(!!st.xray); else if (!st.xray) for (const L of this.model.layers.values()) if (L.opacity !== 1) this.model.setOpacity(L.k, 1)
     if (this.ghost) this.setGhost(false)
     this.setMode(st.palette || 'formation'); this.setContour(st.contour || 0); this.setExaggeration(st.exag || 12)
@@ -173,6 +179,9 @@ class App {
       ov.setWellSize(st.wellSize || 120); ov.setSizeByVolume(!!st.sizeByVolume)
       this.setPointStyle('csg', st.csgStyle || 'operator'); this.setPointStyle('wu', st.wuStyle || 'formation'); this.setPointStyle('reg', st.regStyle || 'category')
       ov.setRegFilter(st.regAffectedOnly !== false); ov.setRegByDrilled(!!st.regByDrilled)
+      // pointOpacity: { csg: 0.3 } fades a set drawn as flat markers (a chapter's background layer)
+      const po = st.pointOpacity || {}
+      for (const k of POINT_KEYS) ov.setPointOpacity(k, Number.isFinite(po[k]) ? po[k] : 1)
       this.setYear(st.year ?? st.csgYear ?? ALL_YEARS)
       this.dataPanel.sync()
     }
@@ -208,7 +217,11 @@ class App {
     this._cancelAnim = cancel
     return cancel
   }
-  /** Animate the CSG time-lapse year. */
+  /**
+   * Animate the time-lapse year from one year to another through the shared setYear path (sprites, columns and the
+   * Explore timeline move together). The year stays where the lapse stops: a chapter change applies its own year,
+   * and "Explore this view" keeps the year on the timeline. The HUD keeps the last year line until the next chapter.
+   */
   timelapse(from, to, ms = 10000, onDone) {
     if (!this.overlays) return null
     const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -220,10 +233,10 @@ class App {
       if (!alive) return
       const t = Math.min(1, (performance.now() - start) / ms); const y = Math.floor(from + (to - from) * t)
       if (y !== last) { last = y; this.setYear(y); this.hud.setReadout(readout(y)) }
-      if (t < 1) requestAnimationFrame(tick); else { this.viewer.holdAnimation(false); this._timelapsing = false; this.hud.setReadout(''); onDone && onDone() }
+      if (t < 1) requestAnimationFrame(tick); else { alive = false; this.viewer.holdAnimation(false); this._timelapsing = false; onDone && onDone() }
     }
     requestAnimationFrame(tick)
-    const cancel = () => { if (!alive) return; alive = false; this.viewer.holdAnimation(false); this._timelapsing = false; this.hud.setReadout(''); this.setYear(ALL_YEARS) }
+    const cancel = () => { if (!alive) return; alive = false; this.viewer.holdAnimation(false); this._timelapsing = false; this.hud.setReadout('') }
     this._cancelAnim = cancel
     return cancel
   }
@@ -246,7 +259,7 @@ class App {
     if (this.overlays) {
       const ov = this.overlays
       ov.setMany({ cma: true, towns: true, tenures: false, mines: false, mineLabels: false, basins: false, rivers: false, highways: false, csg: false, wu: false, reg: false })
-      for (const k of POINT_KEYS) ov.set3D(k, false)
+      for (const k of POINT_KEYS) { ov.set3D(k, false); ov.setPointOpacity(k, 1) }
       ov.setShowPlanned(false); ov.setWellSize(120); ov.setSizeByVolume(false); ov.setRegFilter(true); ov.setRegByDrilled(false)
       this.setPointStyle('csg', 'operator'); this.setPointStyle('wu', 'formation'); this.setPointStyle('reg', 'category')
       this.setYear(ALL_YEARS); this.dataPanel.sync()
@@ -335,14 +348,27 @@ class App {
   }
 
   // ---------------------------------------------------------------- camera
-  /** Generic camera: look at (x,y,z world km) from distance along azimuth (deg clockwise from north) and elevation (deg). */
-  cameraTo({ x = 0, y = 0, z = 0, dz = 0, place, dist = 300, az = 160, el = 35, transition = true }) {
-    if (place) { const [lon, lat] = PLACES[place]; const [mx, my] = toMga(lon, lat); x = (mx - this.model.cx) / 1000; y = (my - this.model.cy) / 1000; if (this.overlays) z = this.overlays.groundKm(x, y) * this.model.exag }
+  /**
+   * Generic camera: look at (x,y,z world km) from distance along azimuth (deg clockwise from north) and elevation (deg).
+   * The look target can sit off the subject so the subject lands clear of the story card: `lift` moves the target
+   * toward the camera (the subject rises in the frame, for the phone's bottom sheet) and `shift` moves it to the left
+   * (the subject moves right, clear of the desktop card); both are fractions of the ground distance.
+   */
+  cameraTo({ x = 0, y = 0, z = 0, dz = 0, place, dist = 300, az = 160, el = 35, lift = 0, shift = 0, transition = true }) {
+    if (place) { [x, y] = this._placeKm(place); z = this._groundZ(x, y) }
     z += dz
     const a = az * Math.PI / 180, e = el * Math.PI / 180
     const px = x + Math.sin(a) * Math.cos(e) * dist, py = y + Math.cos(a) * Math.cos(e) * dist, pz = z + Math.sin(e) * dist
-    return this.viewer.controls.setLookAt(px, py, pz, x, y, z, transition)
+    const k = dist * Math.cos(e), fx = -Math.sin(a), fy = -Math.cos(a), rx = fy, ry = -fx   // forward and right on the ground
+    const tx = x - (lift * fx + shift * rx) * k, ty = y - (lift * fy + shift * ry) * k
+    return this.viewer.controls.setLookAt(px, py, pz, tx, ty, z, transition)
   }
+  /** Scene km of a named place (PLACES). */
+  _placeKm(name) { const [lon, lat] = PLACES[name]; const [mx, my] = toMga(lon, lat); return [(mx - this.model.cx) / 1000, (my - this.model.cy) / 1000] }
+  /** A point part way (t) from one place to another, nudged north by dy km. */
+  _between(a, b, t = 0.5, dy = 0) { const [ax, ay] = this._placeKm(a), [bx, by] = this._placeKm(b); return [ax + (bx - ax) * t, ay + (by - ay) * t + dy] }
+  /** Ground height in world units (exaggerated km) at a scene point, for camera targets. */
+  _groundZ(x, y) { return this.overlays ? this.overlays.groundKm(x, y) * this.model.exag : 0 }
   preset(name, transition = true) {
     const box = this._modelBox(); const c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3())
     const ctl = this.viewer.controls
@@ -363,10 +389,21 @@ class App {
         const d = Math.max(ws.x, ws.y, ws.z) * 1.55
         return look(wc.x + d * 0.75, wc.y - d * 0.72, wc.z + d * 0.5, wc.x, wc.y, wc.z)
       }
+      case 'map': {   // straight down, the model clear of the story card: right of it on a desktop, above it on a phone
+        const dx = isMobile ? 0 : -s.x * 0.2, dy = isMobile ? -s.y * 1.05 : 0, h = s.y * (isMobile ? 5.1 : 1.45)
+        return look(c.x + dx, c.y + dy - 0.001, h, c.x + dx, c.y + dy, c.z)
+      }
       case 'gasfields': return this.cameraTo({ place: 'miles', dist: 330, az: 150, el: 48, transition })
+      // the column chapters: low enough that the wells read as depth, the subject clear of the card
+      case 'wells': return this.cameraTo({ place: 'miles', dist: isMobile ? 380 : 245, az: 150, el: isMobile ? 42 : 32, shift: isMobile ? 0 : 0.2, lift: isMobile ? 0.3 : 0, transition })
+      // the water bores: the Condamine Alluvium and the Main Range Volcanics carry the biggest share, so the camera sits
+      // over the Darling Downs between Chinchilla and Toowoomba with the Hutton country towards Roma in the distance
+      case 'users': { const [x, y] = this._between('dalby', 'cecilplains', 0.4, 6); return this.cameraTo({ x, y, z: this._groundZ(x, y), dist: isMobile ? 330 : 230, az: 150, el: isMobile ? 46 : 38, shift: isMobile ? 0 : 0.16, lift: isMobile ? 0.3 : 0, transition }) }
+      case 'affected': { const [x, y] = this._between('chinchilla', 'dalby', 0.5, 0); return this.cameraTo({ x, y, z: this._groundZ(x, y), dist: isMobile ? 250 : 175, az: 160, el: isMobile ? 46 : 40, shift: isMobile ? 0 : 0.16, lift: isMobile ? 0.3 : 0, transition }) }
+      case 'next': return this.cameraTo({ place: 'miles', dist: isMobile ? 700 : 520, az: 160, el: 42, shift: isMobile ? 0 : 0.14, lift: isMobile ? 0.28 : 0, transition })
       case 'pressure': return this.cameraTo({ place: 'chinchilla', dist: 185, az: 202, el: 11, dz: -12, transition })
       case 'condamine-cut': return this.cameraTo({ place: 'cecilplains', dist: 95, az: 188, el: 16, dz: -9, transition })
-      case 'subsidence': return this.cameraTo({ place: 'cecilplains', dist: 150, az: 215, el: 30, transition })
+      case 'subsidence': return this.cameraTo({ place: 'cecilplains', dist: isMobile ? 220 : 150, az: 215, el: isMobile ? 40 : 30, shift: isMobile ? 0 : 0.15, lift: isMobile ? 0.3 : 0, transition })
       case 'condamine': return this.cameraTo({ place: 'dalby', dist: 190, az: 150, el: 40, transition })
       case 'condamine-low': return this.cameraTo({ place: 'cecilplains', dist: 120, az: 200, el: 24, transition })
       case 'trough': { const [x, y] = [771000, 7120500]; const tx = (x - this.model.cx) / 1000, ty = (y - this.model.cy) / 1000; return look(tx + 120, ty - 260, 150, tx, ty, -3 * this.model.exag) }
