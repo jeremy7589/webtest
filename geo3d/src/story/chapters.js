@@ -3,8 +3,12 @@
 // October 2025 to March 2026), and the packed snapshots of OGIA's public ArcGIS layers (counts
 // recomputed from the data itself). Copy follows museum label rules: one idea per card, a bold
 // lead sentence, short body, one chart, every figure traceable to its source line.
+// The data chapters hide the formations and show the ground surface (state.surface), so the wells
+// and bores read like the pages of OGIA's own story map: one theme at a time. Point sets listed in
+// state.d3 are drawn as columns to depth; the CSG wells to their reported depth, the water bores to
+// the aquifer they draw from, as the model places it.
 import { stackedAreaChart, barChart, drawdownChart, fmtPct } from '../ui/charts.js'
-import { HOLDER_COLORS, BASIN_COLORS, CAT_COLORS } from '../scene/overlays.js'
+import { HOLDER_COLORS, BASIN_COLORS, CAT_COLORS, STOPPED_COLOR, WU_FORM_COLORS } from '../scene/overlays.js'
 import { HYDRO } from '../data/formations.js'
 
 const OGIA = 'https://www.ogia.water.qld.gov.au/'
@@ -16,8 +20,9 @@ const TOOLS = {
   storymap: 'https://storymaps.arcgis.com/stories/1882a506465342e3b8ae687135f1ccb8',
   uwir: 'https://www.ogia.water.qld.gov.au/surat-cma',
 }
-const base = { layers: 'all', palette: 'formation', exag: 12, explode: 0, contour: 0, section: null, xray: false, terrain: true, grid: false,
-  overlays: { cma: true, towns: true, tenures: false, mines: false, mineLabels: false, basins: false, rivers: false, highways: false, csg: false, wu: false, reg: false }, csgYear: 9999, showPlanned: false, regAffectedOnly: true, probe: null }
+const base = { layers: 'all', palette: 'formation', exag: 12, explode: 0, contour: 0, section: null, xray: false, terrain: true, grid: false, surface: false,
+  overlays: { cma: true, towns: true, tenures: false, mines: false, mineLabels: false, basins: false, rivers: false, highways: false, csg: false, wu: false, reg: false },
+  d3: [], csgYear: 9999, showPlanned: false, regAffectedOnly: true, probe: null }
 const S = (o) => ({ ...base, ...o, overlays: { ...base.overlays, ...(o.overlays || {}) } })
 
 // keys (small colour legends under the chart)
@@ -26,7 +31,33 @@ const KEY_HYDRO = [
   { color: HYDRO.tight.color, label: 'aquitard' }, { color: HYDRO.coal.color, label: 'coal measures' }, { color: HYDRO.cover.color, label: 'young cover' },
 ]
 const KEY_BASIN = [{ color: BASIN_COLORS[0], label: 'Surat Basin well' }, { color: BASIN_COLORS[1], label: 'Bowen Basin well' }]
+const KEY_STOPPED = { color: STOPPED_COLOR, label: 'no longer producing' }
+const KEY_PLANNED = { color: '#cfd8e6', label: 'planned well, faint until it starts', shape: 'hollow' }
 const OPERATOR = { SANTOS: ['Santos', 'Santos (GLNG)'], ORIGIN: ['Origin', 'Origin Energy (APLNG)'], QGC: ['QGC', 'QGC (Shell)'], ARROW: ['Arrow', 'Arrow Energy'], SENEX: ['Senex', 'Senex Energy'] }
+
+/**
+ * Key for the water supply bores: the source aquifers with the most recorded use, in the colours the bores are
+ * drawn in. Two aquifers share one swatch where the palette gives them the same colour (the Condamine Alluvium and
+ * the Main Range Volcanics are both young cover), so the key never shows two identical dots.
+ */
+const keyWuAquifers = (app) => {
+  const L = app.data.lookups.wuFormations, use = app.data.agg.wuMLByFormation, by = new Map()
+  for (const [name] of Object.entries(use).sort((a, b) => b[1] - a[1])) {
+    const i = L.indexOf(name), color = i >= 0 ? WU_FORM_COLORS[i] : null
+    if (!color) continue
+    const g = by.get(color)
+    if (g) { if (g.length < 2) g.push(name) } else if (by.size < 6) by.set(color, [name])
+  }
+  return [...by].map(([color, names]) => ({ color, label: names.join(' and ') }))
+}
+
+/** Chapter 6: the wells arrive year by year, then the plan appears as faint columns and fills in to 2060. */
+const wellsTimelapse = (app) => {
+  const cancels = []; let pause = null
+  const run = (from, to, ms, then) => { const c = app.timelapse(from, to, ms, then); if (c) cancels.push(c) }
+  run(1995, 2025, 11000, () => { app.setShowPlanned(true); pause = setTimeout(() => run(2026, 2060, 8000), 1400) })
+  return () => { clearTimeout(pause); for (const c of cancels) c() }
+}
 
 export const CHAPTERS = [
   {
@@ -41,7 +72,8 @@ export const CHAPTERS = [
     body: `<p class="lead">Where gas fields and coal mines overlap, their effects on groundwater overlap too.</p><p>So in 2011 Queensland declared the <b>Surat Cumulative Management Area</b>, roughly 400 by 600 kilometres, and gave one independent office the job of assessing those combined effects: the Office of Groundwater Impact Assessment, <b>OGIA</b>.</p><p>Its <b>Underground Water Impact Report</b> says what is predicted, what must be monitored and who must fix what. Reports so far: 2012, 2016, 2019, 2021 and 2025.</p>`,
     stats: [{ value: 2011, label: 'area declared' }, { value: 5, label: 'impact reports so far' }, { value: 21, label: 'rock layers in the model' }],
     statFormat: (v) => String(Math.round(v)),
-    state: S({ overlays: { cma: true, towns: true, rivers: true, highways: true } }), camera: { preset: 'top' }, duration: 20,
+    key: [{ color: '#ffffff', label: 'Surat CMA', shape: 'line' }, { color: '#7ec8ff', label: 'rivers', shape: 'line' }, { color: '#f5ead6', label: 'highways', shape: 'line' }],
+    state: S({ surface: true, overlays: { cma: true, towns: true, rivers: true, highways: true } }), camera: { preset: 'map' }, duration: 20,
     source: 'OGIA, Surat CMA story map (October 2025); Water Act 2000',
   },
   {
@@ -70,36 +102,36 @@ export const CHAPTERS = [
     id: 'tenures', kicker: 'Chapter 5', title: 'Who works the ground',
     body: `<p class="lead">Five companies run nearly all of the gas fields.</p><p>Coal seam gas tenures cover about <b>14,000 square kilometres</b>, held mainly by QGC, Santos, Origin, Arrow and Senex. Conventional oil and gas, produced here since 1967, is small by comparison.</p><p>Seven open-cut coal mines operate or are proposed in the Surat Basin, among them New Acland, Cameby Downs, Kogan Creek and Commodore. Their pits reach below the water table, so the seepage into them is pumped out.</p>`,
     figure: (app) => { const w = app.data.agg.csgWellsByOperator; const items = Object.keys(OPERATOR).map((o) => ({ label: OPERATOR[o][0], value: w[o] ? w[o].existing : 0, color: HOLDER_COLORS[OPERATOR[o][1]] })).sort((a, b) => b.value - a.value); return barChart({ items, unit: 'existing CSG wells by operator (2025)', labelWidth: 70 }) },
-    key: [{ color: 'rgba(255,99,71,0.9)', label: 'operating coal mine', shape: 'sq' }, { color: 'rgba(255,171,64,0.8)', label: 'proposed mine', shape: 'sq' }],
-    state: S({ overlays: { cma: true, towns: true, tenures: true, mines: true, mineLabels: true } }), camera: { preset: 'top' }, duration: 22,
+    key: [{ color: HOLDER_COLORS['QGC (Shell)'], label: 'QGC', shape: 'sq' }, { color: HOLDER_COLORS['Santos (GLNG)'], label: 'Santos', shape: 'sq' }, { color: HOLDER_COLORS['Origin Energy (APLNG)'], label: 'Origin', shape: 'sq' }, { color: HOLDER_COLORS['Arrow Energy'], label: 'Arrow', shape: 'sq' }, { color: HOLDER_COLORS['Senex Energy'], label: 'Senex', shape: 'sq' }, { color: 'rgba(255,99,71,0.9)', label: 'operating coal mine', shape: 'sq' }, { color: 'rgba(255,171,64,0.8)', label: 'proposed mine', shape: 'sq' }],
+    state: S({ surface: true, overlays: { cma: true, towns: true, tenures: true, mines: true, mineLabels: true } }), camera: { preset: 'map' }, duration: 22,
     source: 'OGIA petroleum and gas tenure (UWIR 2025) and mining tenure layers, October 2025; story map',
   },
   {
     id: 'wells', kicker: 'Chapter 6', title: 'Thirty years of wells',
-    body: `<p class="lead">Coal seam gas has been produced here since the mid 1990s.</p><p>Development took off from 2013 as the export gas plants at Gladstone were built. Around <b>11,000 wells</b> now produce gas and water, and operators plan roughly <b>10,000 more</b>: about <b>21,000 by 2060</b>.</p><p>Watch them appear, year by year. Hollow rings are wells still to be drilled.</p>`,
+    body: `<p class="lead">Coal seam gas has been produced here since the mid 1990s.</p><p>Development took off from 2013 as the export gas plants at Gladstone were built. Around <b>11,000 wells</b> now produce gas and water, and operators plan roughly <b>10,000 more</b>: about <b>21,000 by 2060</b>.</p><p>Watch them arrive year by year, each drawn to its reported depth. After 2025 the plan appears as faint columns that fill in as their fields come on. In Explore, the timeline scrolls every year.</p>`,
     figure: (app) => { const a = app.data.agg.csgWellsCumulative; return stackedAreaChart({ years: a.years, series: [{ name: 'Surat Basin', color: BASIN_COLORS[0], values: a.surat }, { name: 'Bowen Basin', color: BASIN_COLORS[1], values: a.bowen }], unit: 'producing wells, cumulative', bars: true, markYear: 2024 }) },
-    key: [...KEY_BASIN, { color: '#cfd8e6', label: 'planned well', shape: 'hollow' }],
-    state: S({ overlays: { cma: true, towns: true, csg: true }, csgYear: 1995, csgStyle: 'basin' }), camera: { preset: 'gasfields' }, duration: 26,
-    animate: (app, eng) => app.timelapse(1995, 2025, 11000, () => { app.overlays.setShowPlanned(true) }),
+    key: [...KEY_BASIN, KEY_PLANNED, KEY_STOPPED],
+    state: S({ surface: true, overlays: { cma: true, towns: true, csg: true }, d3: ['csg'], csgStyle: 'basin', year: 1995, showPlanned: false, wellSize: 170 }), camera: { preset: 'wells' }, duration: 34,
+    animate: wellsTimelapse,
     source: 'OGIA CSG production and plan layer (UWIR 2025), counts recomputed from the layer; DLGWV release, October 2025',
   },
   {
     id: 'water', kicker: 'Chapter 7', title: 'Water comes with the gas',
-    body: `<p class="lead">Taking the pressure off the coal means lifting water to the surface.</p><p>Extraction peaked in the mid 2010s and has settled near <b>53,000 megalitres a year</b>: about 44,000 from the Surat Basin and 9,000 from the Bowen Basin, roughly 21,000 Olympic pools. Since 1995 the industry has produced about <b>785,000 megalitres</b>.</p><p>Most is treated and reused for irrigation, towns and industry. About 4,500 megalitres a year is injected back into the deep Precipice Sandstone.</p>`,
+    body: `<p class="lead">Taking the pressure off the coal means lifting water to the surface.</p><p>Extraction peaked in the mid 2010s and has settled near <b>53,000 megalitres a year</b>: about 44,000 from the Surat Basin and 9,000 from the Bowen Basin, roughly 21,000 Olympic pools. Since 1995 the industry has produced about <b>785,000 megalitres</b>.</p><p>Most is treated and reused for irrigation, towns and industry; about 4,500 megalitres a year goes back into the deep Precipice Sandstone. Here each well is as wide as the water it produced in 2024.</p>`,
     figure: (app) => { const a = app.data.agg.csgVolumeByYear; return stackedAreaChart({ years: a.years.slice(0, -1), series: [{ name: 'Surat Basin', color: BASIN_COLORS[0], values: a.surat.slice(0, -1) }, { name: 'Bowen Basin', color: BASIN_COLORS[1], values: a.bowen.slice(0, -1) }], unit: 'ML of water per year' }) },
     stats: [{ value: 53396, label: 'ML extracted in 2024' }, { value: 785311, label: 'ML since 1995' }],
-    key: KEY_BASIN,
-    state: S({ overlays: { cma: true, towns: true, csg: true }, csgStyle: 'basin' }), camera: { preset: 'gasfields' }, duration: 22,
+    key: [...KEY_BASIN, KEY_STOPPED],
+    state: S({ surface: true, overlays: { cma: true, towns: true, csg: true }, d3: ['csg'], csgStyle: 'basin', year: 2024, sizeByVolume: true, wellSize: 150 }), camera: { preset: 'wells' }, duration: 24,
     source: 'OGIA CSG production layer, annual volumes summed by basin; reinjection and reuse from UWIR 2025',
   },
   {
     id: 'users', kicker: 'Chapter 8', title: "Everyone else's water",
-    body: `<p class="lead">About 31,000 water supply bores draw on the same ground.</p><p>Most are stock and domestic bores on farms, alongside town supplies and the high-yield irrigation bores of the Darling Downs. Together they take around <b>58,000 megalitres a year</b>, more than the gas industry does.</p><p>By volume, the <b>Condamine Alluvium</b> and the <b>Main Range Volcanics</b> basalts near Toowoomba carry the biggest share, then the Hutton and Gubberamunda sandstones of the Great Artesian Basin.</p>`,
-    figure: (app) => { const m = app.data.agg.wuMLByFormation; const total = Object.values(m).reduce((s, v) => s + v, 0) || 1; const items = Object.entries(m).sort((a, b) => b[1] - a[1]).slice(0, 7).map(([k, v]) => ({ label: k.replace(' Formation', ' Fm').replace('Sandstone', 'Sst'), value: v / total * 100, color: '#4cc9f0' })); return barChart({ items, unit: 'share of all recorded use, by source aquifer', format: fmtPct, maxValue: 100 }) },
-    stats: [{ value: 30981, label: 'water supply bores' }],
-    key: [{ color: '#4cc9f0', label: 'water supply bore' }],
-    state: S({ overlays: { cma: true, towns: true, wu: true } }), camera: { preset: 'condamine' }, duration: 22,
-    source: 'OGIA water use bore summary layer (November 2025), shares from the recorded volumes; annual take from the story map',
+    body: `<p class="lead">About 31,000 water supply bores draw on the same ground.</p><p>Most are stock and domestic bores on farms, with town supplies and the high-yield irrigation bores of the Darling Downs. Together they take around <b>58,000 megalitres a year</b>, more than the gas industry.</p><p>By volume the <b>Condamine Alluvium</b> and the <b>Main Range Volcanics</b> near Toowoomba carry the biggest share, then the Hutton and Gubberamunda sandstones. Each bore is drawn to the aquifer it draws from, as the model places it, and widens with the water it pumped in 2024.</p>`,
+    figure: (app) => { const m = app.data.agg.wuMLByFormation; const total = Object.values(m).reduce((s, v) => s + v, 0) || 1; const L = app.data.lookups.wuFormations; const items = Object.entries(m).sort((a, b) => b[1] - a[1]).slice(0, 7).map(([k, v]) => ({ label: k.replace(' Formation', ' Fm').replace('Sandstone', 'Sst'), value: v / total * 100, color: WU_FORM_COLORS[L.indexOf(k)] || '#8d99ae' })); return barChart({ items, unit: 'share of all recorded use, by source aquifer', format: fmtPct, maxValue: 100 }) },
+    stats: [{ value: 30981, label: 'water supply bores' }, { value: 28039, label: 'pumped in 2024' }],
+    key: keyWuAquifers,
+    state: S({ surface: true, overlays: { cma: true, towns: true, wu: true }, d3: ['wu'], wuStyle: 'formation', year: 2024, wellSize: 150 }), camera: { preset: 'users' }, duration: 24,
+    source: 'OGIA water use bore summary layer (November 2025), shares and the 2024 count from the recorded volumes; annual take from the story map',
   },
   {
     id: 'pressure', kicker: 'Chapter 9', title: 'Pressure travels',
@@ -110,19 +142,19 @@ export const CHAPTERS = [
   },
   {
     id: 'bores', kicker: 'Chapter 10', title: 'Bores that need care',
-    body: `<p class="lead">OGIA's model predicts that 744 water bores will drop more than the trigger: five metres in rock, two in alluvium.</p><p>77 of them within the next three years. Each is listed by its registered number, and the responsible gas company must assess it and, if needed, <b>make good</b>: deepen it, replace it, or supply water another way. Of the 350 bores identified by earlier reports, <b>212</b> have finalised agreements and 82 are in negotiation.</p><p>Click any highlighted bore to see its predicted drop, drawn as the range of model runs around the most likely path.</p>`,
+    body: `<p class="lead">OGIA's model predicts that 744 water bores will drop more than the trigger: five metres in rock, two in alluvium.</p><p>77 of them within three years. Each is listed by its registered number; the responsible gas company must assess it and, if needed, <b>make good</b>: deepen it, replace it or supply water another way. Of 350 bores listed earlier, <b>212</b> have finalised agreements.</p><p>Click a highlighted bore for its predicted drop. Each is drawn to the aquifer it draws from, as the model places it; the gas wells sit faded behind.</p>`,
     figure: (app) => { const s = app.boreSeries && app.boreSeries.series(app.exampleBoreRN()); return s ? drawdownChart({ series: s }) : null },
-    stats: [{ value: 744, label: 'bores predicted to be affected' }, { value: 77, label: 'within three years' }, { value: 212, label: 'make good agreements finalised' }],
-    key: [{ color: CAT_COLORS[1], label: 'affected within three years' }, { color: CAT_COLORS[2], label: 'affected long term' }, { color: CAT_COLORS[3], label: 'listed by earlier reports' }],
-    state: S({ overlays: { cma: true, towns: true, reg: true }, regAffectedOnly: true }), camera: { preset: 'gasfields' }, duration: 26,
+    stats: [{ value: 744, label: 'bores predicted to be affected' }, { value: 77, label: 'within three years' }],
+    key: [{ color: CAT_COLORS[1], label: 'affected within three years' }, { color: CAT_COLORS[2], label: 'affected long term' }, { color: CAT_COLORS[3], label: 'listed by earlier reports' }, { color: 'rgba(25,179,166,0.45)', label: 'gas well, faded' }],
+    state: S({ surface: true, overlays: { cma: true, towns: true, reg: true, csg: true }, d3: ['reg'], regAffectedOnly: true, csgStyle: 'basin', pointOpacity: { csg: 0.3 } }), camera: { preset: 'affected' }, duration: 28,
     source: 'UWIR 2025; OGIA story map (October 2025); OGIA bore register export (March 2026) and model runs (P5, P50, P95)',
   },
   {
     id: 'subsidence', kicker: 'Chapter 11', title: 'Watching the ground itself',
-    body: `<p class="lead">When a coal seam loses pressure it compacts slightly, and the ground above can settle.</p><p>On the flat irrigated plains of the Condamine even a few centimetres matter, because drainage depends on slope. OGIA expects mostly less than 10 to 15 centimetres over the life of the industry, more than 25 in a few places, with the sharpest change of slope near the <b>Horrane Fault</b>. About 13.5 centimetres has been measured so far in the oldest fields beside the plain.</p><p>Since 2021 OGIA has tracked it with repeated <b>LiDAR</b> flights and satellite radar.</p>`,
+    body: `<p class="lead">When a coal seam loses pressure it compacts slightly, and the ground above can settle.</p><p>On the flat irrigated plains of the Condamine even a few centimetres matter, because drainage depends on slope. OGIA expects mostly less than 10 to 15 centimetres over the life of the industry, more than 25 in places, with the sharpest change of slope near the <b>Horrane Fault</b>. About 13.5 centimetres has been measured in the oldest fields beside the plain.</p><p>Since 2021 OGIA has tracked it with repeated <b>LiDAR</b> flights and satellite radar.</p>`,
     cta: [{ label: 'Open the LiDAR Explorer', href: TOOLS.lidar }],
     key: KEY_BASIN,
-    state: S({ overlays: { cma: true, towns: true, rivers: true, csg: true }, csgStyle: 'basin' }), camera: { preset: 'subsidence' }, duration: 22,
+    state: S({ surface: true, overlays: { cma: true, towns: true, rivers: true, csg: true }, d3: ['csg'], csgStyle: 'basin' }), camera: { preset: 'subsidence' }, duration: 24,
     source: 'UWIR 2025 subsidence assessment; OGIA annual reviews 2022 and 2023; OGIA LiDAR program (2021 to 2026)',
   },
   {
@@ -135,11 +167,11 @@ export const CHAPTERS = [
   },
   {
     id: 'next', kicker: 'Chapter 13', title: 'What happens next',
-    body: `<p class="lead">The UWIR 2025 was approved on 11 March 2026 and took effect on 1 May 2026.</p><p>It sets the monitoring that must happen: <b>888</b> water level and chemistry points plus about 3,100 complementary sites. It lists <b>51 spring groups</b> and <b>84 watercourse locations</b> where pressure may fall, and the company responsible for each affected bore. Gas production is scheduled to wind down around 2065; the groundwater will take far longer to settle.</p><p>This is where the story hands over to you.</p>`,
+    body: `<p class="lead">The UWIR 2025 was approved on 11 March 2026 and took effect on 1 May 2026.</p><p>It sets the monitoring: <b>888</b> water level and chemistry points plus about 3,100 complementary sites. It lists <b>51 spring groups</b> and <b>84 watercourse locations</b> where pressure may fall, and the company responsible for each affected bore. Gas production is scheduled to wind down around 2065; the groundwater will take far longer to settle.</p><p>Here are every well planned to 2060 and the bores listed as affected. The story now hands over to you.</p>`,
     stats: [{ value: 888, label: 'monitoring points' }, { value: 51, label: 'spring groups listed' }, { value: 84, label: 'watercourse locations listed' }],
     cta: [{ label: 'Explore the model', primary: true, action: (app) => app.enterExplore() }, { label: 'Bore search tool', href: TOOLS.bore }, { label: 'Water data explorer', href: TOOLS.water }, { label: 'OGIA', href: OGIA }],
-    key: [...KEY_BASIN, { color: CAT_COLORS[1], label: 'affected bore' }],
-    state: S({ overlays: { cma: true, towns: true, csg: true, reg: true }, regAffectedOnly: true, csgStyle: 'basin' }), camera: { preset: 'overview' }, duration: 30,
+    key: [...KEY_BASIN, KEY_STOPPED, { color: CAT_COLORS[1], label: 'affected bore' }],
+    state: S({ surface: true, overlays: { cma: true, towns: true, csg: true, reg: true }, d3: ['csg', 'reg'], regAffectedOnly: true, csgStyle: 'basin', year: 2060, showPlanned: true, wellSize: 260 }), camera: { preset: 'next' }, duration: 32,
     source: 'OGIA publications; UWIR 2025; Department of Local Government, Water and Volunteers (October 2025)',
   },
 ]

@@ -145,6 +145,8 @@ body.has-section .hud { bottom: calc(262px + var(--safe-bottom)); }
 .scalebar { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; font-family: var(--mono); font-size: 11px; color: #cfd8e6; text-shadow: 0 1px 2px #000; }
 .scalebar .bar { height: 6px; width: 100px; border: 2px solid #e8edf5; border-top: none; box-sizing: border-box; }
 .readout { font-size: 11px; color: var(--muted); line-height: 1.4; text-shadow: 0 1px 2px #000; white-space: pre; }
+/* the readout carries the live year during the story's time lapse and coordinates on hover: a dark pill keeps it readable over a pale map */
+.readout:not(:empty) { background: rgba(10, 15, 26, 0.72); color: #dbe3ef; padding: 2px 7px; border-radius: 6px; width: fit-content; }
 .hud-stack { display: flex; flex-direction: column; gap: 4px; }
 .exag-badge { font-size: 11px; color: #ffe6a8; background: rgba(10, 15, 26, 0.85); border: 1px solid rgba(255, 209, 102, 0.5); border-radius: 6px; padding: 2px 7px; width: fit-content; }
 .scalebar { background: rgba(10, 15, 26, 0.55); padding: 4px 6px; border-radius: 6px; }

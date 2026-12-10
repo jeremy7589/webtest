@@ -59,7 +59,10 @@ export class StoryEngine extends EventTarget {
     E.title.textContent = c.title
     E.body.innerHTML = c.body
     E.figure.innerHTML = ''; E.stats.innerHTML = ''; E.cta.innerHTML = ''; if (E.key) E.key.innerHTML = ''
-    if (c.key && E.key) for (const k of c.key) { const d = document.createElement('span'); d.className = 'ki'; const sw = document.createElement('i'); sw.className = 'sw' + (k.shape ? ' ' + k.shape : ''); sw.style.background = k.color; sw.style.color = k.color; d.appendChild(sw); d.appendChild(document.createTextNode(k.label)); E.key.appendChild(d) }
+    // the key is a list, or a function of the app when its colours come from the data (the water bore aquifers)
+    let key = null
+    try { key = typeof c.key === 'function' ? c.key(this.app) : c.key } catch (e) { console.error('key failed', c.id, e) }
+    if (key && E.key) for (const k of key) { const d = document.createElement('span'); d.className = 'ki'; const sw = document.createElement('i'); sw.className = 'sw' + (k.shape ? ' ' + k.shape : ''); sw.style.background = k.color; sw.style.color = k.color; d.appendChild(sw); d.appendChild(document.createTextNode(k.label)); E.key.appendChild(d) }
     if (c.stats) for (const s of c.stats) { const d = document.createElement('div'); d.className = 'stat'; d.innerHTML = `<b data-value="${s.value}">${typeof s.value === 'number' ? '0' : s.value}</b><span>${s.label}</span>`; E.stats.appendChild(d) }
     if (c.cta) for (const a of c.cta) { const b = document.createElement(a.href ? 'a' : 'button'); b.className = 'chip' + (a.primary ? ' primary' : ''); b.textContent = a.label; if (a.href) { b.href = a.href; b.target = '_blank'; b.rel = 'noopener' } else b.addEventListener('click', () => a.action(this.app, this)); E.cta.appendChild(b) }
     E.count.textContent = `${i + 1} / ${this.chapters.length}`
