@@ -5,6 +5,7 @@ import { BufferGeometry, BufferAttribute } from 'three'
 import { MeshBVH } from 'three-mesh-bvh'
 
 self.onmessage = (e) => {
+  if (e.data.kind === 'bvh') { buildBvhJob(e.data); return }
   const { id, k, nxn, nyn, x, y, top, bot, mask, cx, cy, wantBvh, dem } = e.data
   try {
     const out = buildLayer({ nxn, nyn, x, y, top, bot, mask, cx, cy, dem })
@@ -23,6 +24,25 @@ self.onmessage = (e) => {
     self.postMessage({ id, k, ...out, bvh }, transfer)
   } catch (err) {
     self.postMessage({ id, k, error: String(err && err.stack || err) })
+  }
+}
+
+// Side job: a serialized BVH for any indexed triangle mesh built on the main thread (context terrain, surface
+// footprint), so hover raycasts against them do not visit every triangle. The caller sends copies of its arrays.
+function buildBvhJob({ id, position, index }) {
+  try {
+    const g = new BufferGeometry()
+    g.setAttribute('position', new BufferAttribute(position, 3))
+    g.setIndex(new BufferAttribute(index, 1))
+    const tree = new MeshBVH(g, { indirect: true, targetLeafSize: 16 })
+    const bvh = MeshBVH.serialize(tree, { cloneBuffers: false })
+    const transfer = []
+    for (const r of bvh.roots) transfer.push(r)
+    if (bvh.indirectBuffer) transfer.push(bvh.indirectBuffer.buffer)
+    bvh.index = null // the caller keeps its own index
+    self.postMessage({ id, bvh, tris: index.length / 3 }, transfer)
+  } catch (err) {
+    self.postMessage({ id, error: String(err && err.stack || err) })
   }
 }
 
