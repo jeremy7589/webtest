@@ -10,13 +10,20 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=IBM+Plex+Mono:wght@400;500&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23101827'/%3E%3Cpath d='M4 12c6-4 10 2 16-1s8-2 8 0v5c-6 2-10-3-16 0s-8 3-8 1z' fill='%23f2d335'/%3E%3Cpath d='M4 19c6-3 10 2 16-1s8-2 8 0v4H4z' fill='%232bb5b4'/%3E%3Cpath d='M4 23c6-2 10 2 16-1s8-1 8 1v5H4z' fill='%23d9546b'/%3E%3C/svg%3E" />
-  <script type="module" crossorigin src="./assets/index-zRLIc-7B.js"></script>
+  <script type="module" crossorigin src="./assets/index-B3JIcjfN.js"></script>
   <link rel="modulepreload" crossorigin href="./assets/bvh-Dijm4a8O.js">
   <link rel="modulepreload" crossorigin href="./assets/three-HR3oeHr3.js">
   <link rel="modulepreload" crossorigin href="./assets/post-DfX_Itzu.js">
-  <link rel="stylesheet" crossorigin href="./assets/index-Dr8C6jru.css">
+  <link rel="stylesheet" crossorigin href="./assets/index-CE0WSypi.css">
 </head>
 <body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="3"/></symbol>
+      <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M3 3l18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M6.7 6.7C4 8.3 2 12 2 12s3.5 6 10 6c1.6 0 3-.3 4.3-.9M9.9 5.2C10.6 5.1 11.3 5 12 5c6.5 0 10 7 10 7s-.8 1.6-2.4 3.3"/></symbol>
+      <symbol id="i-chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+    </defs>
+  </svg>
   <div id="app">
     <div id="view" aria-label="3D view"></div>
 
@@ -47,6 +54,7 @@
     <aside class="panel" id="panel" aria-label="Controls">
       <div class="tabs" role="tablist">
         <button class="tab active" data-tab="layers" role="tab" aria-selected="true">Layers</button>
+        <button class="tab" data-tab="data" role="tab" aria-selected="false">Data</button>
         <button class="tab" data-tab="view" role="tab" aria-selected="false">View</button>
         <button class="tab" data-tab="cut" role="tab" aria-selected="false">Cut</button>
         <button class="tab" data-tab="probe" role="tab" aria-selected="false">Probe</button>
@@ -63,7 +71,85 @@
           <button class="chip" id="layers-surat">Surat only</button>
           <button class="chip" id="layers-bowen">Bowen only</button>
         </div>
+        <div class="layer surface-row" id="surface-row">
+          <span class="sw sw-ground" title="Ground surface"></span>
+          <div class="nm">Ground surface<small>the land surface over the model, with the basemap. Hide all shows it by itself.</small></div>
+          <span></span>
+          <label class="eye-tog" title="Show or hide the ground surface"><input type="checkbox" id="tg-surface" /><svg class="on"><use href="#i-eye"/></svg><svg class="off"><use href="#i-eye-off"/></svg></label>
+        </div>
         <ol class="layer-list" id="layer-list"></ol>
+      </section>
+
+      <section class="tabpane" data-pane="data">
+        <div class="hint">OGIA's public layers. The eye turns a layer on; its options appear beneath it. One theme at a time reads best.</div>
+        <div class="dgroup">
+          <div class="dgroup-title">Boundaries</div>
+          <div class="ditem on" data-key="cma">
+            <div class="drow"><i class="dsw line" style="background:#fff"></i><div class="dnm">Surat CMA<small>the area OGIA assesses, declared 2011</small></div><label class="eye-tog" title="Show or hide"><input type="checkbox" data-ov="cma" checked /><svg class="on"><use href="#i-eye"/></svg><svg class="off"><use href="#i-eye-off"/></svg></label></div>
+          </div>
+          <div class="ditem" data-key="basins">
+            <div class="drow"><i class="dsw key" style="background:linear-gradient(90deg,#19b3a6 50%,#e8a33d 50%)"></i><div class="dnm">Basins<small>Surat, Bowen, Clarence-Moreton, Mulgildie</small></div><label class="eye-tog" title="Show or hide"><input type="checkbox" data-ov="basins" /><svg class="on"><use href="#i-eye"/></svg><svg class="off"><use href="#i-eye-off"/></svg></label></div>
+          </div>
+          <div class="ditem on" data-key="towns">
+            <div class="drow"><i class="dsw dot" style="background:#fff"></i><div class="dnm">Towns<small>28 places with their names</small></div><label class="eye-tog" title="Show or hide"><input type="checkbox" data-ov="towns" checked /><svg class="on"><use href="#i-eye"/></svg><svg class="off"><use href="#i-eye-off"/></svg></label></div>
+          </div>
+          <div class="ditem" data-key="highways">
+            <div class="drow"><i class="dsw line" style="background:#f5ead6"></i><div class="dnm">Highways<small>principal roads</small></div><label class="eye-tog" title="Show or hide"><input type="checkbox" data-ov="highways" /><svg class="on"><use href="#i-eye"/></svg><svg class="off"><use href="#i-eye-off"/></svg></label></div>
+          </div>
+          <div class="ditem" data-key="rivers">
+            <div class="drow"><i class="dsw line" style="background:#7ec8ff"></i><div class="dnm">Rivers<small>Condamine, Balonne, Dawson and tributaries</small></div><label class="eye-tog" title="Show or hide"><input type="checkbox" data-ov="rivers" /><svg class="on"><use href="#i-eye"/></svg><svg class="off"><use href="#i-eye-off"/></svg></label></div>
+          </div>
+        </div>
+        <div class="dgroup">
+          <div class="dgroup-title">Industry</div>
+          <div class="ditem" data-key="tenures">
+            <div class="drow"><i class="dsw key" style="background:linear-gradient(90deg,#f2b134 33%,#e4572e 33%,#e4572e 66%,#4cc9f0 66%)"></i><div class="dnm">Petroleum and gas tenure<small>194 tenures by holder; click one for its wells</small></div><label class="eye-tog" title="Show or hide"><input type="checkbox" data-ov="tenures" /><svg class="on"><use href="#i-eye"/></svg><svg class="off"><use href="#i-eye-off"/></svg></label></div>
+          </div>
+          <div class="ditem" data-key="mines">
+            <div class="drow"><i class="dsw" style="background:rgba(255,99,71,0.9)"></i><div class="dnm">Coal mines<small>seven open cut mines with their names</small></div><label class="eye-tog" title="Show or hide"><input type="checkbox" data-ov="mines" /><svg class="on"><use href="#i-eye"/></svg><svg class="off"><use href="#i-eye-off"/></svg></label></div>
+          </div>
+        </div>
+        <div class="dgroup">
+          <div class="dgroup-title">Wells and bores</div>
+          <div class="ditem" data-key="csg">
+            <div class="drow"><i class="dsw key" style="background:linear-gradient(90deg,#e4572e 25%,#4cc9f0 25%,#4cc9f0 50%,#f2b134 50%,#f2b134 75%,#9b5de5 75%)"></i><div class="dnm">CSG wells<small>11,798 existing wells and 10,102 planned</small></div><button class="dchev" aria-label="More options" aria-expanded="false" title="More options"><svg><use href="#i-chev"/></svg></button><label class="eye-tog" title="Show or hide"><input type="checkbox" data-ov="csg" /><svg class="on"><use href="#i-eye"/></svg><svg class="off"><use href="#i-eye-off"/></svg></label></div>
+            <div class="dopts">
+              <div class="seg sm" data-style="csg" role="group" aria-label="Colour CSG wells by"><button data-v="operator" class="active">Operator</button><button data-v="basin">Basin</button><button data-v="formation">Formation</button></div>
+              <label class="tog sm" title="Draw each well as a column down to its depth"><input type="checkbox" data-d3="csg" checked /><span>3D depth</span></label>
+            </div>
+            <div class="dmore">
+              <label class="tog sm" title="Wells still to be drilled, as hollow rings or ghost columns until their start year"><input type="checkbox" id="tg-planned" /><span>Planned wells</span></label>
+              <label class="tog sm" title="Column width follows the water produced in the year shown"><input type="checkbox" id="tg-sizevol" /><span>Size by water produced</span></label>
+            </div>
+          </div>
+          <div class="ditem" data-key="wu">
+            <div class="drow"><i class="dsw key" style="background:linear-gradient(90deg,#f2d335 34%,#2bb5b4 34%,#2bb5b4 67%,#6c7cb5 67%)"></i><div class="dnm">Water supply bores<small>30,981 bores with recorded use</small></div><label class="eye-tog" title="Show or hide"><input type="checkbox" data-ov="wu" /><svg class="on"><use href="#i-eye"/></svg><svg class="off"><use href="#i-eye-off"/></svg></label></div>
+            <div class="dopts">
+              <div class="seg sm" data-style="wu" role="group" aria-label="Colour water supply bores by"><button data-v="formation" class="active">Aquifer</button><button data-v="volume">Volume</button></div>
+              <label class="tog sm" title="Draw each bore as a column down to the aquifer it draws from, as the model places it"><input type="checkbox" data-d3="wu" /><span>3D depth</span></label>
+            </div>
+          </div>
+          <div class="ditem" data-key="reg">
+            <div class="drow"><i class="dsw key" style="background:linear-gradient(90deg,#ff4d6d 34%,#ffb703 34%,#ffb703 67%,#ff8fa3 67%)"></i><div class="dnm">Bore register<small>1,351 listed as affected, or all 32,300</small></div><button class="dchev" aria-label="More options" aria-expanded="false" title="More options"><svg><use href="#i-chev"/></svg></button><label class="eye-tog" title="Show or hide"><input type="checkbox" data-ov="reg" /><svg class="on"><use href="#i-eye"/></svg><svg class="off"><use href="#i-eye-off"/></svg></label></div>
+            <div class="dopts">
+              <div class="seg sm" data-style="regfilter" role="group" aria-label="Which registered bores"><button data-v="affected" class="active">Affected only</button><button data-v="all">All bores</button></div>
+              <label class="tog sm" title="Draw each bore as a column down to the aquifer it draws from, as the model places it"><input type="checkbox" data-d3="reg" /><span>3D depth</span></label>
+            </div>
+            <div class="dmore">
+              <div class="seg sm" data-style="reg" role="group" aria-label="Colour registered bores by"><button data-v="category" class="active">Category</button><button data-v="purpose">Purpose</button></div>
+              <label class="tog sm" title="On the timeline, a bore appears only once it has been drilled"><input type="checkbox" id="tg-drilled" /><span>Only once drilled</span></label>
+            </div>
+          </div>
+          <div class="model-hint" id="data-model-hint" hidden>
+            <span>The columns go down into the model, so with every formation on they stay hidden.</span>
+            <button class="chip" id="data-surface-only">Ground surface only</button>
+          </div>
+        </div>
+        <div class="dgroup">
+          <div class="dgroup-title">Display</div>
+          <label class="ctl"><span>Well size <b id="wellsize-val">120 m</b></span><input type="range" id="wellsize" min="40" max="400" step="10" value="120" /></label>
+          <div class="hint">Column radius for the 3D wells and bores. Water supply bores also widen with the water pumped in the year shown.</div>
+        </div>
       </section>
 
       <section class="tabpane" data-pane="view">
@@ -78,30 +164,10 @@
         <div class="ctl"><span>Surroundings</span>
           <div class="toggles">
             <label class="tog"><input type="checkbox" id="tg-terrain" checked /><span>Terrain</span></label>
-            <label class="tog"><input type="checkbox" id="tg-towns" checked /><span>Towns</span></label>
             <label class="tog"><input type="checkbox" id="tg-grid" /><span>MGA grid</span></label>
             <label class="tog"><input type="checkbox" id="tg-faults" /><span>Faults</span></label>
             <label class="tog"><input type="checkbox" id="tg-xray" /><span>X-ray</span></label>
           </div>
-        </div>
-        <div class="ctl" id="overlay-ctls"><span>OGIA data</span>
-          <div class="toggles">
-            <label class="tog"><input type="checkbox" data-ov="cma" checked /><span>CMA boundary</span></label>
-            <label class="tog"><input type="checkbox" data-ov="tenures" /><span>Gas tenures</span></label>
-            <label class="tog"><input type="checkbox" data-ov="mines" /><span>Coal mines</span></label>
-            <label class="tog"><input type="checkbox" data-ov="basins" /><span>Basins</span></label>
-            <label class="tog"><input type="checkbox" data-ov="rivers" /><span>Rivers</span></label>
-            <label class="tog"><input type="checkbox" data-ov="highways" /><span>Highways</span></label>
-          </div>
-          <div class="toggles" style="margin-top:8px">
-            <label class="tog"><input type="checkbox" data-ov="csg" /><span>CSG wells</span></label>
-            <label class="tog"><input type="checkbox" id="tg-planned" /><span>incl. planned</span></label>
-            <label class="tog"><input type="checkbox" data-ov="wu" /><span>Water supply bores</span></label>
-            <label class="tog"><input type="checkbox" data-ov="reg" /><span>Affected bores</span></label>
-            <label class="tog"><input type="checkbox" id="tg-allbores" /><span>all registered bores</span></label>
-          </div>
-          <label class="ctl" id="year-ctl"><span>CSG wells producing by <b id="year-val">2025</b></span><input type="range" id="year" min="1995" max="2025" step="1" value="2025" /></label>
-          <div class="seg" id="csg-style"><button data-csg="operator" class="active">By operator</button><button data-csg="basin">By basin</button><button data-csg="formation">By formation</button></div>
         </div>
         <div class="ctl"><span>Basemap</span>
           <div class="seg" id="basemap-seg"><button data-bm="relief" class="active">Relief</button><button data-bm="topo">Topographic</button><button data-bm="none">None</button></div>
@@ -130,7 +196,7 @@
           <div class="seg" id="cut-seg"><button data-cut="off" class="active">Off</button><button data-cut="slice">Slice</button><button data-cut="slab">Slab</button><button data-cut="fence">Fence</button></div>
         </div>
         <div id="cut-plane-ctls">
-          <label class="ctl"><span>Orientation <b id="az-val">E–W</b></span><input type="range" id="azimuth" min="0" max="179" step="1" value="90" /></label>
+          <label class="ctl"><span>Orientation <b id="az-val">E to W</b></span><input type="range" id="azimuth" min="0" max="179" step="1" value="90" /></label>
           <label class="ctl"><span>Position <b id="off-val">0 km</b></span><input type="range" id="offset" min="-330" max="330" step="0.5" value="0" /></label>
           <label class="ctl" id="width-ctl" hidden><span>Slab width <b id="width-val">40 km</b></span><input type="range" id="width" min="2" max="200" step="1" value="40" /></label>
           <div class="hint">Drag the white bar in the 3D view to move the cut (or use ← →). The section profile appears at the bottom of the screen.</div>
@@ -140,9 +206,9 @@
           <div class="row gap"><button class="chip" id="fence-clear">Clear fence</button><button class="chip" id="fence-ghost">Ghost model</button></div>
         </div>
         <div class="row gap wrap" id="cut-presets">
-          <button class="chip" data-cutpreset="ew-trough">E–W through Taroom Trough</button>
-          <button class="chip" data-cutpreset="ns-condamine">N–S through Condamine</button>
-          <button class="chip" data-cutpreset="nw-se">NW–SE regional</button>
+          <button class="chip" data-cutpreset="ew-trough">E to W through Taroom Trough</button>
+          <button class="chip" data-cutpreset="ns-condamine">N to S through Condamine</button>
+          <button class="chip" data-cutpreset="nw-se">NW to SE regional</button>
         </div>
       </section>
 
@@ -169,6 +235,21 @@
         <div class="exag-badge mono" id="exag-badge" title="Vertical exaggeration">12× vertical</div>
         <div class="readout mono" id="readout"></div>
       </div>
+    </div>
+
+    <div class="timeline" id="timeline" hidden aria-label="Timeline" tabindex="-1">
+      <button class="tl-play" id="tl-play" aria-label="Play the years" aria-pressed="false" title="Play (space)">
+        <svg class="ic-play" viewBox="0 0 24 24"><path d="M7 5v14l11-7z"/></svg>
+        <svg class="ic-pause" viewBox="0 0 24 24"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>
+      </button>
+      <div class="tl-year mono" id="tl-year" aria-live="off">All years</div>
+      <div class="tl-track" id="tl-track">
+        <svg class="tl-spark" id="tl-spark" aria-hidden="true"></svg>
+        <input type="range" id="tl-range" min="1995" max="2060" step="1" value="2060" aria-label="Year" />
+        <div class="tl-ticks" id="tl-ticks" aria-hidden="true"></div>
+      </div>
+      <button class="chip tl-all" id="tl-all" aria-pressed="true" title="Show every well and bore regardless of year">All years</button>
+      <div class="tl-readout" id="tl-readout" aria-live="polite"></div>
     </div>
 
     <div class="hover-chip" id="hover-chip" hidden></div>
@@ -213,19 +294,20 @@
       <div class="modal-card">
         <h3 id="help-title">Surat Underground</h3>
         <p>A story and a 3D explorer built on the Office of Groundwater Impact Assessment (OGIA) 2017 regional geological model of the Surat Cumulative Management Area (Rev2B, exported from Petrel; 1836 × 2598 × 21 cells at 250 m, decimated to 1 km and 2 km for the web) and on OGIA's public web layers behind the Surat CMA story map and the Underground Water Impact Report 2025.</p>
-        <p><b>Story</b> walks through thirteen chapters; each one sets up a view you can take over at any time with <em>Explore this view</em>. <b>Explore</b> opens the full toolkit: layers, cuts, probe and the OGIA data overlays. Add <code>#kiosk=1</code> to the address for a self-running public display that returns to the start after three minutes without input.</p>
+        <p><b>Story</b> walks through thirteen chapters; each one sets up a view you can take over at any time with <em>Explore this view</em>. <b>Explore</b> opens the full toolkit: <b>Layers</b> for the formations and the ground surface, <b>Data</b> for OGIA's boundaries, tenures, mines, wells and bores (each well or bore can be drawn as a column to its depth; click any feature for its details), <b>View</b>, <b>Cut</b> and <b>Probe</b>. When wells or bores are on, the <b>timeline</b> at the bottom plays the years from 1995 to 2060: wells arrive when they start producing, planned wells as their tenure starts, and water supply bores show the year they pumped. Add <code>#kiosk=1</code> to the address for a self-running public display that returns to the start after three minutes without input.</p>
         <table class="keys">
           <tr><td>Drag / scroll</td><td>Orbit, zoom (zoom to cursor), right-drag or two fingers to pan</td></tr>
-          <tr><td><kbd>1</kbd> – <kbd>6</kbd></td><td>Camera presets</td></tr>
+          <tr><td><kbd>1</kbd> to <kbd>6</kbd></td><td>Camera presets</td></tr>
           <tr><td><kbd>S</kbd> <kbd>B</kbd> <kbd>F</kbd></td><td>Slice, slab, fence section</td></tr>
           <tr><td><kbd>P</kbd></td><td>Probe mode</td></tr>
           <tr><td><kbd>E</kbd></td><td>Toggle exploded view</td></tr>
           <tr><td><kbd>[</kbd> <kbd>]</kbd></td><td>Vertical exaggeration</td></tr>
-          <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>Move section plane</td></tr>
+          <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>Move the section plane, or step the timeline when it has focus</td></tr>
+          <tr><td><kbd>Space</kbd></td><td>Play or pause the timeline when it has focus</td></tr>
           <tr><td><kbd>H</kbd></td><td>Hide or show the panel</td></tr>
           <tr><td><kbd>T</kbd></td><td>Story mode (← → to turn pages)</td></tr>
         </table>
-        <p class="hint">Data: OGIA (Queensland Government) 2017 Surat CMA geological model, as supplied; OGIA public ArcGIS Online layers (Surat CMA boundary, towns, highways, drainage, basins, petroleum and gas tenure and mining tenure for UWIR 2025, CSG production and plan, water use bore summary, bore register and predicted water levels, snapshot December 2025 to March 2026). Basemap © State of Queensland (Department of Natural Resources and Mines, Manufacturing and Regional and Rural Development), CC BY 4.0. Surrounding terrain: Mapzen/AWS Terrarium tiles (SRTM). Coordinates GDA94 / MGA zone 55, elevations m AHD. Predictions are OGIA model results and may be superseded; check the OGIA Bore Search Tool for the current status of any bore.</p>
+        <p class="hint">Data: OGIA (Queensland Government) 2017 Surat CMA geological model, as supplied; OGIA public ArcGIS Online layers (Surat CMA boundary, towns, highways, drainage, basins, petroleum and gas tenure and mining tenure for UWIR 2025, CSG production and plan, water use bore summary, bore register and predicted water levels, snapshot December 2025 to March 2026). Water supply and registered bores are drawn to the aquifer they draw from, as the model places it, not to a surveyed construction depth. Basemap © State of Queensland (Department of Natural Resources and Mines, Manufacturing and Regional and Rural Development), CC BY 4.0. Surrounding terrain: Mapzen/AWS Terrarium tiles (SRTM). Coordinates GDA94 / MGA zone 55, elevations m AHD. Predictions are OGIA model results and may be superseded; check the OGIA Bore Search Tool for the current status of any bore.</p>
         <div class="row gap between"><span class="hint" id="help-stats"></span><button class="chip primary" id="help-close">Close</button></div>
       </div>
     </dialog>
