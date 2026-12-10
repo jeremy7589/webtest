@@ -47,6 +47,8 @@ class App {
     this.mode = MODE.LAYER; this.contourIdx = 0; this.fenceDrawing = false; this.ghost = false; this.appMode = 'story'
     this.state = { exag: 12, explode: 0 }
     this.overlays = null; this.data = null; this.boreSeries = null
+    this.surface = false
+    this.probe.pickGround = (ray) => this._footprintHit(ray)
     this._wireUI(); this._wireHover(); this._wireKeys()
     this.model.addEventListener('change', () => { this.viewer.requestRender(); this._syncUrlSoon() })
     this.section.addEventListener('change', () => this._onSectionChange())
@@ -143,14 +145,20 @@ class App {
     this.setExplode(st.explode || 0)
     this.context.setTerrainVisible(st.terrain !== false); $('#tg-terrain').checked = st.terrain !== false
     this.context.setGridVisible(!!st.grid); $('#tg-grid').checked = !!st.grid
+    this.setSurface(!!st.surface); this.setSurfaceOpacity(st.surfaceOpacity ?? 1)
     // section
     if (st.section) { const sec = st.section; const [lon, lat] = PLACES[sec.through] || PLACES.chinchilla; const [x, y] = toMga(lon, lat); this.section.azimuth = sec.azimuth; this.section.offset = this._offsetFor(sec.azimuth, x, y); this.section.width = sec.width || 40; this._setCut(sec.mode, false) }
     else if (this.section.mode !== 'off') this._setCut('off', false)
     // overlays
     if (this.overlays) {
       this.overlays.setMany(st.overlays)
-      this.overlays.setYear(st.csgYear ?? 9999); $('#year').value = Math.min(2025, st.csgYear ?? 2025); $('#year-val').textContent = st.csgYear && st.csgYear < 9999 ? st.csgYear : 2025
+      for (const k of ['csg', 'wu', 'reg']) this.overlays.set3D(k, !!(st.d3 && st.d3[k]))
+      const yr = st.year ?? st.csgYear ?? 9999
+      this.overlays.setYear(yr); $('#year').value = Math.min(2025, yr); $('#year-val').textContent = yr < 9999 ? yr : 2025
       this.overlays.setShowPlanned(!!st.showPlanned); $('#tg-planned').checked = !!st.showPlanned
+      this.overlays.setWellSize(st.wellSize || 120); this.overlays.setSizeByVolume(!!st.sizeByVolume)
+      if (st.wuStyle && this.overlays.pointMode.wu !== st.wuStyle) this.overlays.styleWu(st.wuStyle)
+      if (st.regStyle && this.overlays.pointMode.reg !== st.regStyle) this.overlays.styleReg(st.regStyle)
       if (st.csgStyle && this.overlays.pointMode.csg !== st.csgStyle) { this.overlays.styleCsg(st.csgStyle); $$('#csg-style button').forEach(b => b.classList.toggle('active', b.dataset.csg === st.csgStyle)) }
       this.overlays.setRegFilter(st.regAffectedOnly !== false); $('#tg-allbores').checked = st.regAffectedOnly === false
       $$('#overlay-ctls [data-ov]').forEach(cb => { cb.checked = !!this.overlays.visible[cb.dataset.ov] })
@@ -217,7 +225,11 @@ class App {
     this.setMode('formation'); this.setContour(0); this.setExplode(0); this.setExaggeration(12)
     this.section.setMode('off'); $$('#cut-seg button').forEach(b => b.classList.toggle('active', b.dataset.cut === 'off')); this._cutControls('off')
     this.probe.clear(); this.setProbe(false); this.setGhost(false); if (this.xray) this.setXray(false)
-    if (this.overlays) { this.overlays.setMany({ cma: true, towns: true, tenures: false, mines: false, mineLabels: false, basins: false, rivers: false, highways: false, csg: false, wu: false, reg: false }); this.overlays.setYear(9999); this.overlays.setShowPlanned(false) }
+    this.setSurface(false); this.setSurfaceOpacity(1)
+    if (this.overlays) {
+      this.overlays.setMany({ cma: true, towns: true, tenures: false, mines: false, mineLabels: false, basins: false, rivers: false, highways: false, csg: false, wu: false, reg: false }); this.overlays.setYear(9999); this.overlays.setShowPlanned(false)
+      for (const k of ['csg', 'wu', 'reg']) this.overlays.set3D(k, false); this.overlays.setWellSize(120); this.overlays.setSizeByVolume(false)
+    }
   }
   setExaggeration(e) { this.state.exag = e; this.model.setExaggeration(e); $('#exag').value = e; $('#exag-val').textContent = `${e}×`; $('#exag-badge').textContent = `${e}× vertical`; this.viewer.requestRender() }
   setExplode(km) { this.state.explode = km; this.model.setExplode(km); $('#explode').value = km; $('#explode-val').textContent = `${km} km`; this.viewer.requestRender() }
@@ -239,6 +251,15 @@ class App {
   setProbe(on) { this.probe.setEnabled(on); $('#tg-probe').checked = on; if (on) this._showTab('probe') }
   setGhost(on) { this.ghost = on; for (const L of this.model.layers.values()) this.model.setOpacity(L.k, on ? 0.18 : 1); $('#fence-ghost').classList.toggle('active', on); this.viewer.requestRender() }
   setXray(on) { this.xray = on; for (const L of this.model.layers.values()) this.model.setOpacity(L.k, on ? 0.22 : 1); $('#tg-xray').checked = on; this.viewer.requestRender() }
+  /** Surface mode: the ground footprint over the model area, so overlays read when the layers are hidden. */
+  setSurface(on) {
+    this.surface = !!on
+    this.context.setSurface(this.surface)
+    const cb = $('#tg-surface'); if (cb) cb.checked = this.surface
+    this.viewer.requestRender(); this._syncUrlSoon()
+  }
+  /** Footprint opacity (0.15..1): below 1 the surface is translucent so columns under it read from above. */
+  setSurfaceOpacity(a) { this.context.setSurfaceOpacity(a); this.viewer.requestRender() }
 
   // ---------------------------------------------------------------- camera
   /** Generic camera: look at (x,y,z world km) from distance along azimuth (deg clockwise from north) and elevation (deg). */
@@ -401,26 +422,41 @@ class App {
   }
   _rayToModel(clientX, clientY) {
     const ray = this._ray(clientX, clientY)
-    const hit = this.model.pick(ray)
-    if (hit) return hit.point
+    const hit = this.model.pick(ray), fp = this._footprintHit(ray)
+    if (hit && (!fp || hit.distance <= fp.distance)) return hit.point
+    if (fp) return fp.point
     const p = new THREE.Vector3(); if (ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), p)) return p
     return null
   }
-  /** Ground point under the cursor (also the terrain outside the model). */
-  _groundUnder(clientX, clientY) {
-    const ray = this._ray(clientX, clientY)
-    const hit = this.model.pick(ray); if (hit) return hit.point
+  /** Nearest unclipped hit on the surface footprint (surface mode), or null. */
+  _footprintHit(ray) {
+    const fp = this.context.footprint; if (!fp || !fp.visible) return null
+    const planes = this.model.clipPlanes, prev = ray.firstHitOnly
+    ray.firstHitOnly = planes.length === 0 && prev !== false
+    const hits = ray.intersectObject(fp, false); ray.firstHitOnly = prev
+    for (const h of hits) { let clipped = false; for (const p of planes) if (p.distanceToPoint(h.point) < -1e-6) { clipped = true; break } if (!clipped) return h }
+    return null
+  }
+  /** Ground point under the cursor: the model layers, the surface footprint, or the terrain outside the model. */
+  _groundUnder(clientX, clientY, ray = this._ray(clientX, clientY)) {
+    const hit = this.model.pick(ray), fp = this._footprintHit(ray)
+    if (hit && (!fp || hit.distance <= fp.distance)) return hit.point
+    if (fp) return fp.point
     if (this.context.terrain) { const t = ray.intersectObject(this.context.terrain, false)[0]; if (t) return t.point }
     return null
   }
+  /** Point feature under the cursor as { key, index, dist }: columns by ray when a set is in 3D, sprites by nearest point on the ground. */
   _pickPoint(clientX, clientY, px = 10) {
     if (!this.overlays) return null
-    const g = this._groundUnder(clientX, clientY); if (!g) return null
-    const cam = this.viewer.camera, dist = cam.position.distanceTo(g)
+    const ray = this._ray(clientX, clientY)
+    const g = this._groundUnder(clientX, clientY, ray)
+    const cam = this.viewer.camera, dist = g ? cam.position.distanceTo(g) : this.viewer.controls.distance
     const kmPerPx = 2 * dist * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) / this.viewer.container.clientHeight
     const radius = px * kmPerPx
     let best = null
-    for (const key of ['reg', 'csg', 'wu']) { const n = this.overlays.nearest(key, g.x, g.y, radius); if (n && (!best || n.dist < best.dist)) best = { key, ...n } }
+    if (this.overlays.any3D()) { const c = this.overlays.pick(ray, radius * 0.5); if (c) best = { key: c.key, index: c.index, dist: 0, point: c.point } }
+    if (!g) return best
+    for (const key of ['reg', 'csg', 'wu']) { if (this.overlays.is3D(key)) continue; const n = this.overlays.nearest(key, g.x, g.y, radius); if (n && (!best || n.dist < best.dist)) best = { key, ...n } }
     return best
   }
   _openPoint(hit) {
@@ -595,6 +631,7 @@ class App {
     if (this.section.mode === 'slice' || this.section.mode === 'slab') q.set('s', `${this.section.mode},${this.section.azimuth},${this.section.offset.toFixed(1)},${this.section.width}`)
     if (this.probe.column) q.set('p', `${this.probe.column.x.toFixed(0)},${this.probe.column.y.toFixed(0)}`)
     if (this.overlays) { const on = Object.entries(this.overlays.visible).filter(([k, v]) => v && !['cma', 'towns'].includes(k)).map(([k]) => k); if (on.length) q.set('o', on.join('.')) }
+    if (this.surface) q.set('sf', '1')
     history.replaceState(null, '', `#${q.toString()}`)
   }
   _applyUrlState() {
@@ -611,6 +648,7 @@ class App {
         if (q.get('s')) { const [mode, az, off, w] = q.get('s').split(','); this.section.azimuth = Number(az); this.section.offset = Number(off); this.section.width = Number(w); this._setCut(mode, false) }
         if (q.get('c')) { const v = q.get('c').split(',').map(Number); this.viewer.controls.setLookAt(v[0], v[1], v[2], v[3], v[4], v[5], false); this._urlHadCamera = true }
         if (q.get('p')) { const [x, y] = q.get('p').split(',').map(Number); setTimeout(() => this.probe.probeXY(x, y), 50) }
+        if (q.get('sf') === '1') this.setSurface(true)
         if (q.get('o') && this.overlays) { const on = {}; for (const k of q.get('o').split('.')) on[k] = true; this.overlays.setMany(on); $$('#overlay-ctls [data-ov]').forEach(cb => { cb.checked = !!this.overlays.visible[cb.dataset.ov] }) }
       }
     } catch (e) { console.warn('bad url state', e) }

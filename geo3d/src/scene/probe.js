@@ -10,6 +10,7 @@ export class ProbeTool extends THREE.EventDispatcher {
     this.mast = null
     this.column = null
     this.radiusKm = 2.2
+    this.pickGround = null   // optional fallback: (raycaster) => intersection with the ground surface when the layers are hidden
     this._bind()
   }
 
@@ -32,10 +33,12 @@ export class ProbeTool extends THREE.EventDispatcher {
     const ndc = new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1)
     const ray = new THREE.Raycaster(); ray.setFromCamera(ndc, this.viewer.camera)
     ray.firstHitOnly = true
-    const hit = this.model.pick(ray)
+    let hit = this.model.pick(ray)
+    const hitK = hit ? hit.k : null
+    if (!hit && this.pickGround) { const g = this.pickGround(ray); if (g) hit = { point: g.point } }
     if (!hit) { this.dispatchEvent({ type: 'miss' }); return null }
     const px = hit.point.x * 1000 + this.model.cx, py = hit.point.y * 1000 + this.model.cy
-    return this.probeXY(px, py, hit.k)
+    return this.probeXY(px, py, hitK)
   }
 
   /** Probe at map coordinates (metres MGA55). */
@@ -75,7 +78,8 @@ export class ProbeTool extends THREE.EventDispatcher {
       ring.renderOrder = 7; this.ring = ring
     }
     const topLayer = col.layers.find(l => l.active)
-    const parent = topLayer ? this.model.layers.get(topLayer.k).group : this.model.root
+    const topGroup = topLayer ? this.model.layers.get(topLayer.k).group : null
+    const parent = topGroup && topGroup.visible ? topGroup : this.model.root   // hidden model (surface mode): the mast still shows
     if (this.mast.parent !== parent) { parent.add(this.mast); parent.add(this.ring) }
     const exag = this.model.exag
     const groundKm = (Number.isNaN(col.ground) ? col.dem : col.ground) / 1000

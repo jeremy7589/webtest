@@ -1,25 +1,28 @@
-// OGIA data overlays on the 3D scene: draped fills (canvas texture painted on the land surface),
-// crisp draped lines (fat lines), point sprites for wells and bores with a time-lapse year,
-// and nearest-point picking.
+// OGIA data overlays on the 3D scene: draped fills (canvas texture painted on the land surface and the
+// surface footprint), crisp draped lines (fat lines), point sprites for wells and bores with a time-lapse year,
+// instanced columns to depth (columns.js) that any point set can switch to, nearest-point, column and polygon picking.
 import * as THREE from 'three'
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js'
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js'
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js'
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js'
 import { OVERLAY_GLSL } from './material.js'
+import { Columns, ALL_YEARS } from './columns.js'
+import { HOLDER_COLORS, OP_COLORS, BASIN_COLORS, CAT_COLORS, PURPOSE_COLORS, CSG_FORM_COLORS, WU_FORM_COLORS, WU_VOLUME_COLORS, STOPPED_COLOR, colourOf, csgColourFn, wuColourFn, regColourFn } from './palette.js'
 
-export const HOLDER_COLORS = { 'QGC (Shell)': '#f2b134', 'Santos (GLNG)': '#e4572e', 'Origin Energy (APLNG)': '#4cc9f0', 'Arrow Energy': '#9b5de5', 'Senex Energy': '#52b788', 'ADZ Energy': '#f28482', 'Denison Gas': '#c9ada7', 'OGT': '#a3b18a', 'Bridgeport Energy': '#ffafcc', 'AGL': '#bde0fe', 'Other': '#adb5bd' }
-export const OP_COLORS = ['#e4572e', '#4cc9f0', '#f2b134', '#9b5de5', '#52b788', '#bde0fe', '#c9ada7', '#ffafcc'] // SANTOS, ORIGIN, QGC, ARROW, SENEX, AGL, ARMOUR, BRIDGEPORT
-export const BASIN_COLORS = ['#19b3a6', '#e8a33d', '#8d99ae', '#8d99ae']
-export const CAT_COLORS = ['#7b8794', '#ff4d6d', '#ffb703', '#ff8fa3', '#ffd166'] // not listed, IAA 2025, LAA 2025, IAA previous, LAA previous
-export const PURPOSE_COLORS = ['#74c69d', '#f4a261', '#8d99ae', '#4cc9f0', '#e9c46a', '#adb5bd']
+export { HOLDER_COLORS, OP_COLORS, BASIN_COLORS, CAT_COLORS, PURPOSE_COLORS, CSG_FORM_COLORS, WU_FORM_COLORS, WU_VOLUME_COLORS, STOPPED_COLOR, colourOf, csgColourFn, wuColourFn, regColourFn, ALL_YEARS }
+
+const POINT_KEYS = ['csg', 'wu', 'reg']
+const POLYGON_KINDS = ['mines', 'tenures', 'basins', 'cma']   // top most first (the fill draw order reversed)
 
 const POINT_VERT = `
-attribute vec3 aColor; attribute float aSize; attribute float aYear; attribute float aFlag;
-uniform float uYear; uniform float uPixelRatio; uniform float uScale; uniform float uShowPlanned; uniform float uOpacity; uniform float uSelected;
+attribute vec3 aColor; attribute float aSize; attribute float aYear; attribute float aLast; attribute float aFlag;
+uniform float uYear; uniform float uPixelRatio; uniform float uScale; uniform float uShowPlanned; uniform float uOpacity; uniform float uSelected; uniform vec3 uStopped;
 varying vec3 vColor; varying float vAlpha; varying float vFlag; varying float vSel;
 void main() {
   vColor = aColor; vFlag = aFlag;
+  // a well that stopped producing before the year shown draws in a muted grey (2025 is a partial year, so 2024 still counts as current)
+  if (uYear < 9000.0 && aLast > 0.5 && aLast < min(uYear, 2024.0)) vColor = uStopped;
   float visible = 1.0;
   if (aYear > uYear) visible = 0.0;                       // time-lapse: not yet producing
   if (aFlag > 0.5 && uShowPlanned < 0.5) visible = 0.0;    // planned wells hidden unless asked
@@ -45,6 +48,18 @@ void main() {
   gl_FragColor = vec4(col, body * vAlpha);
 }`
 
+/** Even-odd point in polygon over the rings of one polygon part (flat [x0, y0, x1, y1, ...] arrays). */
+function insideRings(rings, x, y) {
+  let inside = false
+  for (const r of rings) {
+    for (let i = 0, n = r.length / 2, j = n - 1; i < n; j = i++) {
+      const xi = r[i * 2], yi = r[i * 2 + 1], xj = r[j * 2], yj = r[j * 2 + 1]
+      if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside
+    }
+  }
+  return inside
+}
+
 export class OverlayLayer extends THREE.EventDispatcher {
   constructor({ model, viewer, context, data }) {
     super()
@@ -53,12 +68,16 @@ export class OverlayLayer extends THREE.EventDispatcher {
     model.root.add(this.group)
     this.lines = {}; this.points = {}; this.labels = { towns: [], mines: [] }
     this.visible = { cma: true, tenures: false, mines: false, basins: false, rivers: false, highways: false, towns: true, mineLabels: false, csg: false, wu: false, reg: false }
+    this.d3 = { csg: false, wu: false, reg: false }            // sets drawn as columns instead of sprites
     this.pointMode = { csg: 'operator', wu: 'formation', reg: 'category' }
-    this.year = 9999
+    this.colourFns = {}
+    this.year = ALL_YEARS; this.showPlanned = false; this.regAffectedOnly = true
     this.lineMaterials = []
     this._initFillTexture()
     this._buildLines()
     this._buildPoints()
+    this.columns = new Columns({ model, viewer, overlay: this, data, castShadow: viewer.renderer.shadowMap.enabled })
+    this.group.add(this.columns.group)
     this._buildLabels()
     this._patchTerrain()
     this.redrawFills()
@@ -100,16 +119,20 @@ export class OverlayLayer extends THREE.EventDispatcher {
     this.model.shared.uOverlayOn.value = on ? 1 : 0
     this.viewer.requestRender()
   }
+  /** One shader patch for every surface material (context terrain and the model footprint) so the fills look identical on both. */
   _patchTerrain() {
-    const mat = this.context && this.context.terrainMat; if (!mat) return
+    const mats = this.context ? (this.context.surfaceMaterials ? this.context.surfaceMaterials() : [this.context.terrainMat]) : []
     const sh = this.model.shared
-    mat.onBeforeCompile = (shader) => {
-      shader.uniforms.uOverlay = sh.uOverlay; shader.uniforms.uOverlayOn = sh.uOverlayOn; shader.uniforms.uOverlayBounds = sh.uOverlayBounds
-      shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>\nvarying vec2 vWorldXY;`).replace('#include <begin_vertex>', `#include <begin_vertex>\n${OVERLAY_GLSL.vertex}`)
-      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${OVERLAY_GLSL.uniforms}`).replace('#include <color_fragment>', `#include <color_fragment>\nvec3 base = diffuseColor.rgb; ${OVERLAY_GLSL.apply} diffuseColor.rgb = base;`)
+    for (const mat of mats) {
+      if (!mat) continue
+      mat.onBeforeCompile = (shader) => {
+        shader.uniforms.uOverlay = sh.uOverlay; shader.uniforms.uOverlayOn = sh.uOverlayOn; shader.uniforms.uOverlayBounds = sh.uOverlayBounds
+        shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>\nvarying vec2 vWorldXY;`).replace('#include <begin_vertex>', `#include <begin_vertex>\n${OVERLAY_GLSL.vertex}`)
+        shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${OVERLAY_GLSL.uniforms}`).replace('#include <color_fragment>', `#include <color_fragment>\nvec3 base = diffuseColor.rgb; ${OVERLAY_GLSL.apply} diffuseColor.rgb = base;`)
+      }
+      mat.customProgramCacheKey = () => 'terrain-overlay'
+      mat.needsUpdate = true
     }
-    mat.customProgramCacheKey = () => 'terrain-overlay'
-    mat.needsUpdate = true
   }
 
   // --- lines -----------------------------------------------------------------
@@ -153,6 +176,7 @@ export class OverlayLayer extends THREE.EventDispatcher {
   // --- points ----------------------------------------------------------------
   _buildPoints() {
     const P = this.data.points
+    const stopped = colourOf(STOPPED_COLOR)
     const mk = (key, n, X, Y) => {
       const pos = new Float32Array(n * 3)
       for (let i = 0; i < n; i++) { pos[i * 3] = X[i]; pos[i * 3 + 1] = Y[i]; pos[i * 3 + 2] = this.groundKm(X[i], Y[i]) + 0.02 }
@@ -161,10 +185,11 @@ export class OverlayLayer extends THREE.EventDispatcher {
       geo.setAttribute('aColor', new THREE.BufferAttribute(new Float32Array(n * 3), 3))
       geo.setAttribute('aSize', new THREE.BufferAttribute(new Float32Array(n).fill(6), 1))
       geo.setAttribute('aYear', new THREE.BufferAttribute(new Float32Array(n), 1))
+      geo.setAttribute('aLast', new THREE.BufferAttribute(new Float32Array(n), 1))
       geo.setAttribute('aFlag', new THREE.BufferAttribute(new Float32Array(n), 1))
       geo.computeBoundingSphere()
       const mat = new THREE.ShaderMaterial({ vertexShader: POINT_VERT, fragmentShader: POINT_FRAG, transparent: true, depthWrite: false, depthTest: true,
-        uniforms: { uYear: { value: 9999 }, uPixelRatio: { value: this.viewer.dpr }, uScale: { value: 1 }, uShowPlanned: { value: 0 }, uOpacity: { value: 1 }, uSelected: { value: -1 } } })
+        uniforms: { uYear: { value: ALL_YEARS }, uPixelRatio: { value: this.viewer.dpr }, uScale: { value: 1 }, uShowPlanned: { value: 0 }, uOpacity: { value: 1 }, uSelected: { value: -1 }, uStopped: { value: new THREE.Vector3(stopped.r, stopped.g, stopped.b) } } })
       const pts = new THREE.Points(geo, mat); pts.name = `points-${key}`; pts.visible = !!this.visible[key]; pts.renderOrder = 3; pts.frustumCulled = false
       this.group.add(pts); this.points[key] = pts
       // spatial index (5 km cells) for picking
@@ -178,36 +203,41 @@ export class OverlayLayer extends THREE.EventDispatcher {
     mk('reg', P.counts.reg, P.reg.x, P.reg.y)
     this.styleCsg('operator'); this.styleWu('formation'); this.styleReg('category')
   }
-  _setColors(key, fn, sizeFn, yearFn, flagFn) {
+  _setColors(key, fn, sizeFn, yearFn, flagFn, lastFn) {
     const pts = this.points[key], g = pts.geometry, n = g.attributes.position.count
-    const col = g.attributes.aColor.array, size = g.attributes.aSize.array, yr = g.attributes.aYear.array, fl = g.attributes.aFlag.array
-    const c = new THREE.Color()
-    for (let i = 0; i < n; i++) { c.set(fn(i)); col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; size[i] = sizeFn ? sizeFn(i) : 6; yr[i] = yearFn ? yearFn(i) : 0; fl[i] = flagFn ? flagFn(i) : 0 }
-    g.attributes.aColor.needsUpdate = true; g.attributes.aSize.needsUpdate = true; g.attributes.aYear.needsUpdate = true; g.attributes.aFlag.needsUpdate = true
+    const col = g.attributes.aColor.array, size = g.attributes.aSize.array, yr = g.attributes.aYear.array, fl = g.attributes.aFlag.array, la = g.attributes.aLast.array
+    for (let i = 0; i < n; i++) { const c = fn(i); col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; size[i] = sizeFn ? sizeFn(i) : 6; yr[i] = yearFn ? yearFn(i) : 0; fl[i] = flagFn ? flagFn(i) : 0; la[i] = lastFn ? lastFn(i) : 0 }
+    for (const a of ['aColor', 'aSize', 'aYear', 'aFlag', 'aLast']) g.attributes[a].needsUpdate = true
     this.viewer.requestRender()
   }
+  /** Colour function (index -> THREE.Color) of a point set under its current style; shared by sprites and columns. */
+  colourFn(key) { return this.colourFns[key] }
   styleCsg(mode = 'operator') {
     const P = this.data.points.csg; this.pointMode.csg = mode
-    const FORM_COL = ['#d6c3a5', '#3b4a6b', '#6c757d', '#2fc3ef', '#b4a3d8', '#7fb069']
-    const colour = mode === 'basin' ? (i => BASIN_COLORS[P.basin[i]]) : mode === 'formation' ? (i => FORM_COL[P.form[i]] || '#8d99ae') : (i => OP_COLORS[P.op[i]] || '#8d99ae')
-    this._setColors('csg', colour, i => P.planned[i] ? 5 : 5.5, i => P.first[i] || 1995, i => P.planned[i])
+    const fn = this.colourFns.csg = csgColourFn(P, mode)
+    this._setColors('csg', fn, i => P.planned[i] ? 5 : 5.5, i => P.first[i] || 1995, i => P.planned[i], i => P.planned[i] ? 0 : P.last[i])
+    this.columns && this.columns.restyle('csg')
   }
   styleWu(mode = 'formation') {
-    const P = this.data.points.wu, forms = this.data.lookups.wuFormations; this.pointMode.wu = mode
-    const palette = ['#f2d335', '#2bb5b4', '#f2d335', '#e9d96b', '#d6c3a5', '#d6c3a5', '#8ea24d', '#6c7cb5', '#a7b5b7', '#e8a33d', '#f2d335', '#6f4a39', '#3f7f4f', '#d6c3a5', '#d4893a', '#e6b04a', '#d9546b', '#e1a8d2', '#f2d335', '#d6c3a5', '#2fc3ef', '#d94fa3', '#8dc63f', '#5b8a52', '#8d99ae']
-    const colour = mode === 'volume' ? (i => P.ml[i] > 1000 ? '#ff6b6b' : P.ml[i] > 100 ? '#ffb703' : '#74c69d') : (i => palette[P.form[i]] || '#8d99ae')
-    this._setColors('wu', colour, i => Math.min(14, 3.5 + Math.sqrt(Math.max(0, P.ml[i])) * 0.12), null, null)
+    const P = this.data.points.wu; this.pointMode.wu = mode
+    const fn = this.colourFns.wu = wuColourFn(P, mode)
+    this._setColors('wu', fn, i => Math.min(14, 3.5 + Math.sqrt(Math.max(0, P.ml[i])) * 0.12), null, null, null)
+    this.columns && this.columns.restyle('wu')
   }
   styleReg(mode = 'category') {
     const P = this.data.points.reg; this.pointMode.reg = mode
-    const colour = mode === 'purpose' ? (i => PURPOSE_COLORS[P.purpose[i]] || '#adb5bd') : (i => CAT_COLORS[P.cat[i]] || '#7b8794')
-    this._setColors('reg', colour, i => P.cat[i] === 0 ? 3.2 : 7.5, null, null)
+    const fn = this.colourFns.reg = regColourFn(P, mode)
+    this._setColors('reg', fn, i => P.cat[i] === 0 ? (this.regAffectedOnly ? 0 : 3.2) : 7.5, null, null, null)
+    this.columns && this.columns.restyle('reg')
   }
   /** Show only affected bores (IAA/LAA) or all. */
   setRegFilter(onlyAffected) {
+    this.regAffectedOnly = !!onlyAffected
     const P = this.data.points.reg, g = this.points.reg.geometry, size = g.attributes.aSize.array
     for (let i = 0; i < size.length; i++) size[i] = onlyAffected ? (P.cat[i] === 0 ? 0 : 7.5) : (P.cat[i] === 0 ? 3.2 : 7.5)
-    g.attributes.aSize.needsUpdate = true; this.viewer.requestRender()
+    g.attributes.aSize.needsUpdate = true
+    this.columns.setRegFilter(this.regAffectedOnly)
+    this.viewer.requestRender()
   }
 
   // --- labels ----------------------------------------------------------------
@@ -224,24 +254,54 @@ export class OverlayLayer extends THREE.EventDispatcher {
 
   // --- state -----------------------------------------------------------------
   set(key, on) {
+    on = !!on
     if (this.visible[key] === on) return
     this.visible[key] = on
     if (this.lines[key]) this.lines[key].visible = on
-    if (this.points[key]) this.points[key].visible = on
+    if (this.points[key]) this._applyPointVisibility(key)
     if (key === 'towns') for (const o of this.labels.towns) o.visible = on
     if (key === 'mineLabels') for (const o of this.labels.mines) o.visible = on
     if (['cma', 'tenures', 'mines', 'basins'].includes(key)) this.redrawFills()
     this.dispatchEvent({ type: 'change', key, on }); this.viewer.requestRender()
   }
   setMany(obj) { for (const [k, v] of Object.entries(obj)) this.set(k, v) }
-  setYear(y) { this.year = y; for (const p of Object.values(this.points)) p.material.uniforms.uYear.value = y; this.viewer.requestRender() }
-  setShowPlanned(on) { this.points.csg.material.uniforms.uShowPlanned.value = on ? 1 : 0; this.viewer.requestRender() }
+  _applyPointVisibility(key) {
+    const on = this.visible[key], d3 = this.d3[key]
+    this.points[key].visible = on && !d3
+    this.columns.setVisible(key, on && d3)
+  }
+  /** Draw a point set (csg | wu | reg) as columns to depth instead of sprites. */
+  set3D(key, on) {
+    on = !!on
+    if (!this.points[key] || this.d3[key] === on) return
+    this.d3[key] = on
+    this._applyPointVisibility(key)
+    this.dispatchEvent({ type: 'change3d', key, on }); this.viewer.requestRender()
+  }
+  is3D(key) { return !!this.d3[key] }
+  /** True when at least one visible point set is drawn as columns. */
+  any3D() { return POINT_KEYS.some(k => this.d3[k] && this.visible[k]) }
+  /** Timeline year 1995..2060, ALL_YEARS (9999) for everything; drives sprites and columns together. */
+  setYear(y) { this.year = y; for (const p of Object.values(this.points)) p.material.uniforms.uYear.value = y; this.columns.setYear(y); this.viewer.requestRender() }
+  setShowPlanned(on) { this.showPlanned = !!on; this.points.csg.material.uniforms.uShowPlanned.value = on ? 1 : 0; this.columns.setShowPlanned(this.showPlanned); this.viewer.requestRender() }
+  /** Register bores appear only once drilled when the timeline is on a year (tiny option, default off). */
+  setRegByDrilled(on) { this.columns.setRegByDrilled(on) }
   setPointOpacity(key, a) { this.points[key].material.uniforms.uOpacity.value = a; this.viewer.requestRender() }
   setPointScale(s) { for (const p of Object.values(this.points)) p.material.uniforms.uScale.value = s; this.viewer.requestRender() }
-  setSelected(key, i) { for (const [k, p] of Object.entries(this.points)) p.material.uniforms.uSelected.value = k === key ? i : -1; this.viewer.requestRender() }
-  /** Reposition everything after a LOD swap (ground heights may change slightly). */
+  setSelected(key, i) { for (const [k, p] of Object.entries(this.points)) p.material.uniforms.uSelected.value = k === key ? i : -1; this.columns.setSelected(key, i); this.viewer.requestRender() }
+  /** Base column radius in metres (Explore "Well size", 40 to 400). */
+  setWellSize(metres) { this.columns.setBaseRadius(metres / 1000) }
+  get wellSize() { return Math.round(this.columns.baseRadiusKm * 1000) }
+  /** CSG columns scale with the square root of the water produced in the year shown (mean of 2022 to 2024 for all years). */
+  setSizeByVolume(on) { this.columns.setSizeByVolume(on) }
+  get sizeByVolume() { return this.columns.sizeByVolume }
+  /** Drawn depth of a bore and its provenance for the popups: { depthM, mode: 'data' | 'model' | 'fallback', inlet }. */
+  depthInfo(key, i) { return this.columns.depthInfo(key, i) }
+  /** Reposition everything after a LOD swap (ground heights may change slightly; column heights are recomputed). */
   refreshHeights() {
     for (const p of Object.values(this.points)) { const pos = p.geometry.attributes.position; const { X, Y } = p.userData.index; for (let i = 0; i < pos.count; i++) pos.setZ(i, this.groundKm(X[i], Y[i]) + 0.02); pos.needsUpdate = true }
+    this.columns.refreshHeights()
+    this.viewer.requestRender()
   }
 
   /** Nearest visible point of a layer to a ground location (scene km) within radius km. */
@@ -259,5 +319,37 @@ export class OverlayLayer extends THREE.EventDispatcher {
       }
     }
     return best >= 0 ? { index: best, dist: Math.sqrt(bd) } : null
+  }
+  /** Nearest visible column along a world ray (sets drawn in 3D only): { key, index, distance, point } or null. */
+  pick(raycaster, tolKm = 0) { return this.columns.pick(raycaster, tolKm) }
+
+  // --- polygons --------------------------------------------------------------
+  _buildPolygonIndex() {
+    const flat = (ring) => { const a = new Float64Array(ring.length * 2); for (let i = 0; i < ring.length; i++) { a[i * 2] = ring[i][0]; a[i * 2 + 1] = ring[i][1] } return a }
+    const bboxOf = (rings) => { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const r of rings) for (let i = 0; i < r.length; i += 2) { const x = r[i], y = r[i + 1]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y } return [x0, y0, x1, y1] }
+    const prep = (items) => items.map(it => {
+      const parts = it.rings.map(poly => { const rings = poly.map(flat); return { rings, bbox: bboxOf(rings) } })
+      const bbox = parts.length ? [Math.min(...parts.map(p => p.bbox[0])), Math.min(...parts.map(p => p.bbox[1])), Math.max(...parts.map(p => p.bbox[2])), Math.max(...parts.map(p => p.bbox[3]))] : [1, 1, 0, 0]
+      return { parts, bbox }
+    })
+    const d = this.data
+    this._polys = { mines: prep(d.mines), tenures: prep(d.tenures), basins: prep(d.basins), cma: prep([d.cma]) }
+  }
+  /**
+   * Top most polygon under a ground location (scene km): { kind: 'mines' | 'tenures' | 'basins' | 'cma', index } or null.
+   * Only layers that are on are tested unless visibleOnly is false.
+   */
+  polygonAt(x, y, { visibleOnly = true } = {}) {
+    if (!this._polys) this._buildPolygonIndex()
+    for (const kind of POLYGON_KINDS) {
+      if (visibleOnly && !this.visible[kind]) continue
+      const feats = this._polys[kind]
+      for (let f = 0; f < feats.length; f++) {
+        const F = feats[f], b = F.bbox
+        if (x < b[0] || x > b[2] || y < b[1] || y > b[3]) continue
+        for (const part of F.parts) { const pb = part.bbox; if (x < pb[0] || x > pb[2] || y < pb[1] || y > pb[3]) continue; if (insideRings(part.rings, x, y)) return { kind, index: f } }
+      }
+    }
+    return null
   }
 }
