@@ -74,7 +74,7 @@ export class GeoModel extends THREE.EventDispatcher {
     const order = [...lod.layers].sort((a, b) => b.k - a.k)
     let built = 0
     await Promise.all(order.map(async (Ld) => {
-      const res = await this.pool.run({ k: Ld.k, nxn: lod.nxn, nyn: lod.nyn, x: lod.x, y: lod.y, top: Ld.top, bot: Ld.bot, mask: Ld.mask, cx: this.cx, cy: this.cy, wantBvh: true })
+      const res = await this.pool.run({ k: Ld.k, nxn: lod.nxn, nyn: lod.nyn, x: lod.x, y: lod.y, top: Ld.top, bot: Ld.bot, mask: Ld.mask, dem: lod.dem, cx: this.cx, cy: this.cy, wantBvh: true })
       this.installGeometry(Ld.k, res)
       built++
       onLayer && onLayer(Ld.k, built, order.length, res.counts)
@@ -89,6 +89,7 @@ export class GeoModel extends THREE.EventDispatcher {
     g.setAttribute('normal', new THREE.BufferAttribute(res.normal, 3))
     g.setAttribute('aThick', new THREE.BufferAttribute(res.thick, 1))
     g.setAttribute('aKind', new THREE.BufferAttribute(res.kind, 1))
+    g.setAttribute('aGround', new THREE.BufferAttribute(res.ground || new Float32Array(res.kind.length), 1))
     g.setIndex(new THREE.BufferAttribute(res.index, 1))
     if (res.bbox) {
       g.boundingBox = new THREE.Box3(new THREE.Vector3(res.bbox[0], res.bbox[1], res.bbox[2]), new THREE.Vector3(res.bbox[3], res.bbox[4], res.bbox[5]))

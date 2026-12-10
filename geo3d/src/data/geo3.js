@@ -3,7 +3,7 @@
 // The whole file is gzip-compressed and decoded here with fflate.
 import { gunzipSync } from 'fflate'
 
-const CTORS = { uint8: Uint8Array, uint16: Uint16Array, int16: Int16Array, float32: Float32Array, int32: Int32Array }
+const CTORS = { uint8: Uint8Array, int8: Int8Array, uint16: Uint16Array, int16: Int16Array, uint32: Uint32Array, int32: Int32Array, float32: Float32Array, float64: Float64Array }
 
 export async function fetchWithProgress(url, onProgress) {
   const res = await fetch(url)
