@@ -1,0 +1,1451 @@
+{
+"version":1,
+"generated":"2026-12-10",
+"crs":"scene km relative to the model centre (EPSG:28355 E 780500.3 N 7120251.5); row 0 is the north edge",
+"frame":{
+"bounds":[
+65.21657,
+-190.31101,
+161.55906,
+-83.46231
+],
+"rows":[
+130207,
+130664
+],
+"cols":[
+143718,
+144125
+],
+"area_km2":12246
+},
+"captures":[
+{
+"id":"e2026",
+"label":"May 2026",
+"short":"May 26",
+"start":"2026-05-01",
+"end":"2026-05-31",
+"mid":"2026-05-16",
+"service":"May_2026_1m_WGS84_tif",
+"url":"https://tiles.arcgis.com/tiles/HrMiNYsSqqPpLTDE/arcgis/rest/services/May_2026_1m_WGS84_tif/ImageServer",
+"color":"#003C6A",
+"provider":"OGIA",
+"accuracy":null,
+"footprint":[
+65.354,
+-190.164,
+161.368,
+-83.667
+],
+"tiles":186864,
+"available":true,
+"qaqc":35,
+"harvested":true
+},
+{
+"id":"e2025",
+"label":"Jul 2025",
+"short":"Jul 25",
+"start":"2025-07-01",
+"end":"2025-07-31",
+"mid":"2025-07-16",
+"service":"July_2025_1m_84",
+"url":"https://tiles.arcgis.com/tiles/HrMiNYsSqqPpLTDE/arcgis/rest/services/July_2025_1m_84/ImageServer",
+"color":"#48596E",
+"provider":"OGIA",
+"accuracy":null,
+"footprint":[
+65.354,
+-190.164,
+161.368,
+-83.667
+],
+"tiles":186861,
+"available":true,
+"qaqc":29,
+"harvested":false
+},
+{
+"id":"e2024b",
+"label":"Oct 2024",
+"short":"Oct 24",
+"start":"2024-10-01",
+"end":"2024-10-31",
+"mid":"2024-10-16",
+"service":"LiDAR_October_2024_1m",
+"url":"https://tiles.arcgis.com/tiles/HrMiNYsSqqPpLTDE/arcgis/rest/services/LiDAR_October_2024_1m/ImageServer",
+"color":"#AA3C27",
+"provider":"OGIA",
+"accuracy":null,
+"footprint":[
+65.354,
+-190.165,
+161.368,
+-83.667
+],
+"tiles":186862,
+"available":true,
+"qaqc":15,
+"harvested":false
+},
+{
+"id":"e2024a",
+"label":"May 2024",
+"short":"May 24",
+"start":"2024-05-01",
+"end":"2024-05-31",
+"mid":"2024-05-16",
+"service":"May_2024WGS84_v2_tif",
+"url":"https://tiles.arcgis.com/tiles/HrMiNYsSqqPpLTDE/arcgis/rest/services/May_2024WGS84_v2_tif/ImageServer",
+"color":"#A73676",
+"provider":"OGIA",
+"accuracy":null,
+"footprint":[
+65.354,
+-190.164,
+161.368,
+-83.667
+],
+"tiles":0,
+"available":false,
+"qaqc":9,
+"harvested":false
+},
+{
+"id":"e2023c",
+"label":"Oct 2023",
+"short":"Oct 23",
+"start":"2023-10-01",
+"end":"2023-10-31",
+"mid":"2023-10-16",
+"service":"dem_lerc_Surat_CMA_2023_OGIA_october",
+"url":"https://tiles.arcgis.com/tiles/HrMiNYsSqqPpLTDE/arcgis/rest/services/dem_lerc_Surat_CMA_2023_OGIA_october/ImageServer",
+"color":"#A65316",
+"provider":"OGIA",
+"accuracy":null,
+"footprint":[
+65.354,
+-190.164,
+161.368,
+-83.667
+],
+"tiles":186863,
+"available":true,
+"qaqc":2,
+"harvested":false
+},
+{
+"id":"e2023b",
+"label":"Aug 2023",
+"short":"Aug 23",
+"start":"2023-08-01",
+"end":"2023-08-31",
+"mid":"2023-08-16",
+"service":"dem_lerc_Surat_CMA_2023_OGIA_august",
+"url":"https://tiles.arcgis.com/tiles/HrMiNYsSqqPpLTDE/arcgis/rest/services/dem_lerc_Surat_CMA_2023_OGIA_august/ImageServer",
+"color":"#916A00",
+"provider":"OGIA",
+"accuracy":null,
+"footprint":[
+65.354,
+-190.164,
+161.368,
+-83.667
+],
+"tiles":186862,
+"available":true,
+"qaqc":2,
+"harvested":false
+},
+{
+"id":"e2023a",
+"label":"May to Jun 2023",
+"short":"May 23",
+"start":"2023-05-01",
+"end":"2023-06-30",
+"mid":"2023-05-31",
+"service":"LiDAR_2023_May_WGS84",
+"url":"https://tiles.arcgis.com/tiles/HrMiNYsSqqPpLTDE/arcgis/rest/services/LiDAR_2023_May_WGS84/ImageServer",
+"color":"#67751D",
+"provider":"OGIA",
+"accuracy":null,
+"footprint":[
+65.354,
+-190.164,
+161.368,
+-83.667
+],
+"tiles":186861,
+"available":true,
+"qaqc":10,
+"harvested":false
+},
+{
+"id":"e2022",
+"label":"Jun to Aug 2022",
+"short":"2022",
+"start":"2022-06-01",
+"end":"2022-08-31",
+"mid":"2022-07-16",
+"service":"LiDAR2022_Nov_Reprocessed",
+"url":"https://tiles.arcgis.com/tiles/HrMiNYsSqqPpLTDE/arcgis/rest/services/LiDAR2022_Nov_Reprocessed/ImageServer",
+"color":"#237447",
+"provider":"OGIA",
+"accuracy":null,
+"footprint":[
+10.255,
+-213.172,
+163.168,
+-22.14
+],
+"tiles":531658,
+"available":true,
+"qaqc":0,
+"harvested":true
+},
+{
+"id":"e2021",
+"label":"Nov to Dec 2021",
+"short":"2021",
+"start":"2021-11-01",
+"end":"2021-12-31",
+"mid":"2021-12-01",
+"service":"Surat_Basin_1m_DEM_AAM_2021_",
+"url":"https://tiles.arcgis.com/tiles/HrMiNYsSqqPpLTDE/arcgis/rest/services/Surat_Basin_1m_DEM_AAM_2021_/ImageServer",
+"color":"#147785",
+"provider":"Arrow Energy",
+"accuracy":"Captured 15 November to 22 December 2021 for Arrow Energy. Horizontal accuracy +/- 0.10 m, vertical +/- 0.05 m (68% CI), 4 points per m2, datum GDA2020 + AHD (AusGeoid2020).",
+"footprint":[
+100.228,
+-177.801,
+141.839,
+-111.262
+],
+"tiles":50285,
+"available":true,
+"qaqc":0,
+"harvested":true
+},
+{
+"id":"e2020",
+"label":"Oct to Nov 2020",
+"short":"2020",
+"start":"2020-10-01",
+"end":"2020-11-30",
+"mid":"2020-10-31",
+"service":"Arrow_2020_web",
+"url":"https://tiles.arcgis.com/tiles/HrMiNYsSqqPpLTDE/arcgis/rest/services/Arrow_2020_web/ImageServer",
+"color":"#1C66A4",
+"provider":"Arrow Energy",
+"accuracy":"Captured 15 October to 6 November 2020 for Arrow Energy. Horizontal accuracy +/- 0.20 m, vertical +/- 0.05 m (68% CI), 4 points per m2, datum GDA2020 + AHD (AusGeoid2020).",
+"footprint":[
+69.427,
+-209.143,
+160.693,
+-76.891
+],
+"tiles":219648,
+"available":true,
+"qaqc":0,
+"harvested":false
+},
+{
+"id":"e2014",
+"label":"Nov 2014 to Feb 2015",
+"short":"2014-15",
+"start":"2014-11-01",
+"end":"2015-02-28",
+"mid":"2014-12-30",
+"service":"lidar_2014_w",
+"url":"https://tiles.arcgis.com/tiles/HrMiNYsSqqPpLTDE/arcgis/rest/services/lidar_2014_w/ImageServer",
+"color":"#6C4796",
+"provider":"Arrow Energy",
+"accuracy":"Captured November 2014 to February 2015 for Arrow Energy. Horizontal accuracy +/- 0.15 m, vertical +/- 0.07 m (68% CI), 4 points per m2, datum GDA94 + AHD (AusGeoid09).",
+"footprint":[
+2.583,
+-186.046,
+162.142,
+-0.752
+],
+"tiles":538090,
+"available":true,
+"qaqc":0,
+"harvested":true
+}
+],
+"tiling":{
+"origin":[
+-20037700.0,
+30241100.0
+],
+"tile":256,
+"level":0,
+"crs":"EPSG:3857",
+"format":"lerc",
+"overlap":1,
+"urlTemplate":"https://tiles.arcgis.com/tiles/HrMiNYsSqqPpLTDE/arcgis/rest/services/{service}/ImageServer/tile/0/{row}/{col}",
+"tilemapTemplate":"https://tiles.arcgis.com/tiles/HrMiNYsSqqPpLTDE/arcgis/rest/services/{service}/ImageServer/tilemap/0/{row}/{col}/128/128?f=json"
+},
+"products":{
+"hillshade":{
+"file":"hs_e2026.webp",
+"capture":"e2026",
+"cell":32,
+"bounds":[
+65.21657,
+-190.34231,
+161.56857,
+-83.46231
+],
+"width":3011,
+"height":3340,
+"bytes":446136,
+"coverage":0.3198,
+"method":"Multi-directional hillshade (azimuths 225, 270, 315, 360; weights 0.15, 0.25, 0.35, 0.25; altitude 45; z factor 1) of the 1 m DEM averaged to 32 m cells in MGA zone 55; alpha 0 where fewer than 35% of the 1 m cells have data"
+},
+"elevation":{
+"file":"z_e2026_64m.bin.gz",
+"capture":"e2026",
+"cell":64,
+"bounds":[
+65.21657,
+-190.34231,
+161.60057,
+-83.46231
+],
+"width":1506,
+"height":1670,
+"dtype":"uint16",
+"scale":0.1,
+"offset":0,
+"nodata":0,
+"bytes":701374,
+"zmin":271.3,
+"zmax":454.2
+},
+"change":[
+{
+"file":"dz_e2014_e2026_64m.bin.gz",
+"a":"e2014",
+"b":"e2026",
+"years":11.4,
+"cell":64,
+"bounds":[
+65.21657,
+-190.34231,
+161.60057,
+-83.46231
+],
+"width":1506,
+"height":1670,
+"dtype":"int16",
+"scale":0.001,
+"nodata":-32768,
+"bytes":888219,
+"stats":{
+"cells":639775,
+"pct":25.4,
+"mean":-0.032,
+"median":-0.022,
+"p5":-0.201,
+"p95":0.104,
+"lower_005":35.9,
+"higher_005":15.5
+},
+"method":"May 2026 minus Nov 2014 to Feb 2015: both 1 m DEMs averaged to 64 m cells in MGA zone 55 (cells with at least half their 1 m pixels in both captures); differences beyond 5 m dropped as water or voids. Negative = ground lower in the later survey."
+},
+{
+"file":"dz_e2022_e2026_64m.bin.gz",
+"a":"e2022",
+"b":"e2026",
+"years":3.8,
+"cell":64,
+"bounds":[
+65.21657,
+-190.34231,
+161.60057,
+-83.46231
+],
+"width":1506,
+"height":1670,
+"dtype":"int16",
+"scale":0.001,
+"nodata":-32768,
+"bytes":842083,
+"stats":{
+"cells":637081,
+"pct":25.3,
+"mean":-0.059,
+"median":-0.026,
+"p5":-0.141,
+"p95":0.049,
+"lower_005":29.4,
+"higher_005":4.8
+},
+"method":"May 2026 minus Jun to Aug 2022: both 1 m DEMs averaged to 64 m cells in MGA zone 55 (cells with at least half their 1 m pixels in both captures); differences beyond 5 m dropped as water or voids. Negative = ground lower in the later survey."
+},
+{
+"file":"dz_e2021_e2026_64m.bin.gz",
+"a":"e2021",
+"b":"e2026",
+"years":4.5,
+"cell":64,
+"bounds":[
+65.21657,
+-190.34231,
+161.60057,
+-83.46231
+],
+"width":1506,
+"height":1670,
+"dtype":"int16",
+"scale":0.001,
+"nodata":-32768,
+"bytes":254817,
+"stats":{
+"cells":176362,
+"pct":7.0,
+"mean":-0.071,
+"median":-0.046,
+"p5":-0.171,
+"p95":0.027,
+"lower_005":46.3,
+"higher_005":2.4
+},
+"method":"May 2026 minus Nov to Dec 2021: both 1 m DEMs averaged to 64 m cells in MGA zone 55 (cells with at least half their 1 m pixels in both captures); differences beyond 5 m dropped as water or voids. Negative = ground lower in the later survey."
+}
+]
+},
+"qaqc":[
+{
+"x0":82.572,
+"y0":-99.385,
+"x1":83.625,
+"y1":-98.337,
+"dataset":"LiDAR (May 2024)",
+"capture":"e2024a",
+"note":"An elevation step is present in this area within the May 2024 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"step"
+},
+{
+"x0":101.434,
+"y0":-103.287,
+"x1":102.478,
+"y1":-102.237,
+"dataset":"LiDAR (May 2024)",
+"capture":"e2024a",
+"note":"An elevation step is present in this area within the May 2024 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"step"
+},
+{
+"x0":102.337,
+"y0":-105.335,
+"x1":103.381,
+"y1":-104.285,
+"dataset":"LiDAR (August 2023)",
+"capture":"e2023b",
+"note":"An elevation step is present in this area within the August 2023 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"step"
+},
+{
+"x0":115.861,
+"y0":-116.004,
+"x1":116.915,
+"y1":-114.953,
+"dataset":"LiDAR (May 2024)",
+"capture":"e2024a",
+"note":"An elevation step is present in this area within the May 2024 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"step"
+},
+{
+"x0":116.77,
+"y0":-118.043,
+"x1":117.814,
+"y1":-117.002,
+"dataset":"LiDAR (May 2024)",
+"capture":"e2024a",
+"note":"An elevation step is present in this area within the May 2024 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"step"
+},
+{
+"x0":129.722,
+"y0":-140.729,
+"x1":130.766,
+"y1":-139.676,
+"dataset":"LiDAR (May - June 2023)",
+"capture":"e2023a",
+"note":"An elevation step is present in this area within the May - June 2023 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"step"
+},
+{
+"x0":130.627,
+"y0":-142.781,
+"x1":131.671,
+"y1":-141.727,
+"dataset":"LiDAR (May - June 2023)",
+"capture":"e2023a",
+"note":"An elevation step is present in this area within the May - June 2023 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"step"
+},
+{
+"x0":130.573,
+"y0":-143.778,
+"x1":131.627,
+"y1":-142.725,
+"dataset":"LiDAR (May - June 2023)",
+"capture":"e2023a",
+"note":"An elevation step is present in this area within the May - June 2023 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"step"
+},
+{
+"x0":137.437,
+"y0":-147.119,
+"x1":138.481,
+"y1":-146.065,
+"dataset":"LiDAR (May 2024)",
+"capture":"e2024a",
+"note":"An elevation step is present in this area within the May 2024 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"step"
+},
+{
+"x0":137.383,
+"y0":-148.117,
+"x1":138.438,
+"y1":-147.074,
+"dataset":"LiDAR (May 2024)",
+"capture":"e2024a",
+"note":"An elevation step is present in this area within the May 2024 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"step"
+},
+{
+"x0":125.336,
+"y0":-148.536,
+"x1":126.379,
+"y1":-147.493,
+"dataset":"LiDAR (May 2024)",
+"capture":"e2024a",
+"note":"An elevation step is present in this area within the May 2024 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"step"
+},
+{
+"x0":140.476,
+"y0":-167.327,
+"x1":141.519,
+"y1":-166.272,
+"dataset":"LiDAR (May 2024)",
+"capture":"e2024a",
+"note":"An elevation step is present in this area within the May 2024 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"step"
+},
+{
+"x0":148.477,
+"y0":-167.705,
+"x1":149.531,
+"y1":-166.661,
+"dataset":"LiDAR (May - June 2023)",
+"capture":"e2023a",
+"note":"An elevation step is present in this area within the May - June 2023 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"step"
+},
+{
+"x0":155.287,
+"y0":-172.057,
+"x1":156.342,
+"y1":-171.001,
+"dataset":"LiDAR (August 2023)",
+"capture":"e2023b",
+"note":"An elevation step is present in this area within the August 2023 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"step"
+},
+{
+"x0":143.185,
+"y0":-173.474,
+"x1":144.228,
+"y1":-172.419,
+"dataset":"LiDAR (October 2023)",
+"capture":"e2023c",
+"note":"An elevation step is present in this area within the October 2023 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"step"
+},
+{
+"x0":150.139,
+"y0":-174.818,
+"x1":151.193,
+"y1":-173.762,
+"dataset":"LiDAR (May - June 2023)",
+"capture":"e2023a",
+"note":"An elevation step is present in this area within the May - June 2023 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"step"
+},
+{
+"x0":141.089,
+"y0":-175.379,
+"x1":142.132,
+"y1":-174.324,
+"dataset":"LiDAR (May 2024)",
+"capture":"e2024a",
+"note":"An elevation step is present in this area within the May 2024 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"step"
+},
+{
+"x0":135.981,
+"y0":-177.136,
+"x1":137.033,
+"y1":-176.082,
+"dataset":"LiDAR (May - June 2023)",
+"capture":"e2023a",
+"note":"An elevation step is present in this area within the May - June 2023 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"step"
+},
+{
+"x0":149.993,
+"y0":-177.812,
+"x1":151.047,
+"y1":-176.768,
+"dataset":"LiDAR (May - June 2023)",
+"capture":"e2023a",
+"note":"An elevation step is present in this area within the May - June 2023 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"step"
+},
+{
+"x0":153.996,
+"y0":-178.01,
+"x1":155.049,
+"y1":-176.965,
+"dataset":"LiDAR (October 2023)",
+"capture":"e2023c",
+"note":"An elevation step is present in this area within the October 2023 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"step"
+},
+{
+"x0":135.937,
+"y0":-178.134,
+"x1":136.989,
+"y1":-177.091,
+"dataset":"LiDAR (May - June 2023)",
+"capture":"e2023a",
+"note":"An elevation step is present in this area within the May - June 2023 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"step"
+},
+{
+"x0":135.893,
+"y0":-179.132,
+"x1":136.935,
+"y1":-178.089,
+"dataset":"LiDAR (May - June 2023)",
+"capture":"e2023a",
+"note":"An elevation step is present in this area within the May - June 2023 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"step"
+},
+{
+"x0":136.694,
+"y0":-183.192,
+"x1":137.746,
+"y1":-182.137,
+"dataset":"LiDAR (May - June 2023)",
+"capture":"e2023a",
+"note":"An elevation step is present in this area within the May - June 2023 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"step"
+},
+{
+"x0":113.813,
+"y0":-116.905,
+"x1":114.858,
+"y1":-115.854,
+"dataset":"LiDAR (October 2024)",
+"capture":"e2024b",
+"note":"An elevation step is present in this area within the October 2024 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"step"
+},
+{
+"x0":124.529,
+"y0":-123.434,
+"x1":125.584,
+"y1":-122.382,
+"dataset":"LiDAR (October 2024)",
+"capture":"e2024b",
+"note":"An elevation step is present in this area within the October 2024 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"step"
+},
+{
+"x0":124.486,
+"y0":-124.433,
+"x1":125.531,
+"y1":-123.38,
+"dataset":"LiDAR (October 2024)",
+"capture":"e2024b",
+"note":"An elevation step is present in this area within the October 2024 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"step"
+},
+{
+"x0":121.386,
+"y0":-126.286,
+"x1":122.44,
+"y1":-125.245,
+"dataset":"LiDAR (October 2024)",
+"capture":"e2024b",
+"note":"An elevation step is present in this area within the October 2024 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"step"
+},
+{
+"x0":121.343,
+"y0":-127.295,
+"x1":122.388,
+"y1":-126.243,
+"dataset":"LiDAR (October 2024)",
+"capture":"e2024b",
+"note":"An elevation step is present in this area within the October 2024 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"step"
+},
+{
+"x0":122.293,
+"y0":-128.336,
+"x1":123.337,
+"y1":-127.295,
+"dataset":"LiDAR (October 2024)",
+"capture":"e2024b",
+"note":"An elevation step is present in this area within the October 2024 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"step"
+},
+{
+"x0":122.241,
+"y0":-129.334,
+"x1":123.295,
+"y1":-128.293,
+"dataset":"LiDAR (October 2024)",
+"capture":"e2024b",
+"note":"An elevation step is present in this area within the October 2024 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"step"
+},
+{
+"x0":122.198,
+"y0":-130.343,
+"x1":123.243,
+"y1":-129.291,
+"dataset":"LiDAR (October 2024)",
+"capture":"e2024b",
+"note":"An elevation step is present in this area within the October 2024 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"step"
+},
+{
+"x0":122.051,
+"y0":-133.337,
+"x1":123.105,
+"y1":-132.295,
+"dataset":"LiDAR (October 2024)",
+"capture":"e2024b",
+"note":"An elevation step is present in this area within the October 2024 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"step"
+},
+{
+"x0":125.962,
+"y0":-135.53,
+"x1":127.006,
+"y1":-134.488,
+"dataset":"LiDAR (October 2024)",
+"capture":"e2024b",
+"note":"An elevation step is present in this area within the October 2024 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"step"
+},
+{
+"x0":122.906,
+"y0":-136.385,
+"x1":123.959,
+"y1":-135.343,
+"dataset":"LiDAR (October 2024)",
+"capture":"e2024b",
+"note":"An elevation step is present in this area within the October 2024 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"step"
+},
+{
+"x0":125.909,
+"y0":-136.539,
+"x1":126.963,
+"y1":-135.486,
+"dataset":"LiDAR (October 2024)",
+"capture":"e2024b",
+"note":"An elevation step is present in this area within the October 2024 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"step"
+},
+{
+"x0":122.863,
+"y0":-137.394,
+"x1":123.907,
+"y1":-136.341,
+"dataset":"LiDAR (October 2024)",
+"capture":"e2024b",
+"note":"An elevation step is present in this area within the October 2024 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"step"
+},
+{
+"x0":123.717,
+"y0":-140.442,
+"x1":124.77,
+"y1":-139.39,
+"dataset":"LiDAR (October 2024)",
+"capture":"e2024b",
+"note":"An elevation step is present in this area within the October 2024 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"step"
+},
+{
+"x0":123.526,
+"y0":-144.445,
+"x1":124.57,
+"y1":-143.392,
+"dataset":"LiDAR (October 2024)",
+"capture":"e2024b",
+"note":"An elevation step is present in this area within the October 2024 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"step"
+},
+{
+"x0":83.664,
+"y0":-97.43,
+"x1":84.716,
+"y1":-96.382,
+"dataset":"LiDAR (July - August 2025)",
+"capture":"e2025",
+"note":"Elevation surface accuracy may be compromised within the July - August 2025 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"accuracy"
+},
+{
+"x0":89.618,
+"y0":-98.715,
+"x1":90.671,
+"y1":-97.665,
+"dataset":"LiDAR (July - August 2025)",
+"capture":"e2025",
+"note":"Elevation surface accuracy may be compromised within the July - August 2025 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"accuracy"
+},
+{
+"x0":84.384,
+"y0":-103.478,
+"x1":85.426,
+"y1":-102.429,
+"dataset":"LiDAR (July - August 2025)",
+"capture":"e2025",
+"note":"Elevation surface accuracy may be compromised within the July - August 2025 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"accuracy"
+},
+{
+"x0":105.145,
+"y0":-109.474,
+"x1":106.199,
+"y1":-108.423,
+"dataset":"LiDAR (July - August 2025)",
+"capture":"e2025",
+"note":"Elevation surface accuracy may be compromised within the July - August 2025 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"accuracy"
+},
+{
+"x0":106.148,
+"y0":-109.527,
+"x1":107.192,
+"y1":-108.476,
+"dataset":"LiDAR (July - August 2025)",
+"capture":"e2025",
+"note":"Elevation surface accuracy may be compromised within the July - August 2025 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"accuracy"
+},
+{
+"x0":106.097,
+"y0":-110.524,
+"x1":107.151,
+"y1":-109.474,
+"dataset":"LiDAR (July - August 2025)",
+"capture":"e2025",
+"note":"Elevation surface accuracy may be compromised within the July - August 2025 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"accuracy"
+},
+{
+"x0":107.1,
+"y0":-110.567,
+"x1":108.144,
+"y1":-109.527,
+"dataset":"LiDAR (July - August 2025)",
+"capture":"e2025",
+"note":"Elevation surface accuracy may be compromised within the July - August 2025 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"accuracy"
+},
+{
+"x0":107.049,
+"y0":-111.575,
+"x1":108.103,
+"y1":-110.524,
+"dataset":"LiDAR (July - August 2025)",
+"capture":"e2025",
+"note":"Elevation surface accuracy may be compromised within the July - August 2025 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"accuracy"
+},
+{
+"x0":134.103,
+"y0":-132.913,
+"x1":135.158,
+"y1":-131.87,
+"dataset":"LiDAR (July - August 2025)",
+"capture":"e2025",
+"note":"Elevation surface accuracy may be compromised within the July - August 2025 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"accuracy"
+},
+{
+"x0":115.051,
+"y0":-133.011,
+"x1":116.095,
+"y1":-131.959,
+"dataset":"LiDAR (July - August 2025)",
+"capture":"e2025",
+"note":"Elevation surface accuracy may be compromised within the July - August 2025 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"accuracy"
+},
+{
+"x0":129.009,
+"y0":-134.675,
+"x1":130.053,
+"y1":-133.633,
+"dataset":"LiDAR (July - August 2025)",
+"capture":"e2025",
+"note":"Elevation surface accuracy may be compromised within the July - August 2025 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"accuracy"
+},
+{
+"x0":130.01,
+"y0":-134.731,
+"x1":131.055,
+"y1":-133.677,
+"dataset":"LiDAR (July - August 2025)",
+"capture":"e2025",
+"note":"Elevation surface accuracy may be compromised within the July - August 2025 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"accuracy"
+},
+{
+"x0":129.957,
+"y0":-135.729,
+"x1":131.011,
+"y1":-134.675,
+"dataset":"LiDAR (July - August 2025)",
+"capture":"e2025",
+"note":"Elevation surface accuracy may be compromised within the July - August 2025 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"accuracy"
+},
+{
+"x0":135.815,
+"y0":-139.012,
+"x1":136.87,
+"y1":-137.969,
+"dataset":"LiDAR (July - August 2025)",
+"capture":"e2025",
+"note":"An elevation step is present in this area within the July - August 2025 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"step"
+},
+{
+"x0":114.667,
+"y0":-141.004,
+"x1":115.71,
+"y1":-139.964,
+"dataset":"LiDAR (July - August 2025)",
+"capture":"e2025",
+"note":"Elevation surface accuracy may be compromised within the July - August 2025 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"accuracy"
+},
+{
+"x0":134.63,
+"y0":-142.97,
+"x1":135.674,
+"y1":-141.916,
+"dataset":"LiDAR (July - August 2025)",
+"capture":"e2025",
+"note":"Elevation surface accuracy may be compromised within the July - August 2025 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"accuracy"
+},
+{
+"x0":134.576,
+"y0":-143.968,
+"x1":135.63,
+"y1":-142.926,
+"dataset":"LiDAR (July - August 2025)",
+"capture":"e2025",
+"note":"Elevation surface accuracy may be compromised within the July - August 2025 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"accuracy"
+},
+{
+"x0":135.577,
+"y0":-144.024,
+"x1":136.631,
+"y1":-142.97,
+"dataset":"LiDAR (July - August 2025)",
+"capture":"e2025",
+"note":"Elevation surface accuracy may be compromised within the July - August 2025 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"accuracy"
+},
+{
+"x0":119.524,
+"y0":-144.248,
+"x1":120.577,
+"y1":-143.207,
+"dataset":"LiDAR (July - August 2025)",
+"capture":"e2025",
+"note":"Elevation surface accuracy may be compromised within the July - August 2025 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"accuracy"
+},
+{
+"x0":149.543,
+"y0":-145.692,
+"x1":150.589,
+"y1":-144.648,
+"dataset":"LiDAR (July - August 2025)",
+"capture":"e2025",
+"note":"An elevation step is present in this area within the July - August 2025 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"step"
+},
+{
+"x0":119.472,
+"y0":-145.245,
+"x1":120.525,
+"y1":-144.204,
+"dataset":"LiDAR (July - August 2025)",
+"capture":"e2025",
+"note":"Elevation surface accuracy may be compromised within the July - August 2025 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"accuracy"
+},
+{
+"x0":133.285,
+"y0":-149.922,
+"x1":134.339,
+"y1":-148.879,
+"dataset":"LiDAR (July - August 2025)",
+"capture":"e2025",
+"note":"Elevation surface accuracy may be compromised within the July - August 2025 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"accuracy"
+},
+{
+"x0":134.285,
+"y0":-149.978,
+"x1":135.339,
+"y1":-148.924,
+"dataset":"LiDAR (July - August 2025)",
+"capture":"e2025",
+"note":"Elevation surface accuracy may be compromised within the July - August 2025 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"accuracy"
+},
+{
+"x0":135.285,
+"y0":-150.023,
+"x1":136.339,
+"y1":-148.969,
+"dataset":"LiDAR (July - August 2025)",
+"capture":"e2025",
+"note":"Elevation surface accuracy may be compromised within the July - August 2025 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"accuracy"
+},
+{
+"x0":134.241,
+"y0":-150.976,
+"x1":135.285,
+"y1":-149.922,
+"dataset":"LiDAR (July - August 2025)",
+"capture":"e2025",
+"note":"Elevation surface accuracy may be compromised within the July - August 2025 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"accuracy"
+},
+{
+"x0":150.255,
+"y0":-151.749,
+"x1":151.3,
+"y1":-150.693,
+"dataset":"LiDAR (July - August 2025)",
+"capture":"e2025",
+"note":"An elevation step is present in this area within the July - August 2025 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"step"
+},
+{
+"x0":129.802,
+"y0":-159.789,
+"x1":130.855,
+"y1":-158.736,
+"dataset":"LiDAR (July - August 2025)",
+"capture":"e2025",
+"note":"Elevation surface accuracy may be compromised within the July - August 2025 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"accuracy"
+},
+{
+"x0":129.512,
+"y0":-165.788,
+"x1":130.564,
+"y1":-164.746,
+"dataset":"LiDAR (July - August 2025)",
+"capture":"e2025",
+"note":"Elevation surface accuracy may be compromised within the July - August 2025 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"accuracy"
+},
+{
+"x0":133.031,
+"y0":-175.991,
+"x1":134.082,
+"y1":-174.937,
+"dataset":"LiDAR (July - August 2025)",
+"capture":"e2025",
+"note":"Elevation surface accuracy may be compromised within the July - August 2025 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"accuracy"
+},
+{
+"x0":77.95,
+"y0":-91.151,
+"x1":79.003,
+"y1":-90.103,
+"dataset":"LiDAR (May 2026)",
+"capture":"e2026",
+"note":"Elevation surface accuracy may be compromised within the May 2026 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"accuracy"
+},
+{
+"x0":78.954,
+"y0":-91.19,
+"x1":79.998,
+"y1":-90.142,
+"dataset":"LiDAR (May 2026)",
+"capture":"e2026",
+"note":"Elevation surface accuracy may be compromised within the May 2026 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"accuracy"
+},
+{
+"x0":84.384,
+"y0":-103.478,
+"x1":85.426,
+"y1":-102.429,
+"dataset":"LiDAR (May 2026)",
+"capture":"e2026",
+"note":"Elevation surface accuracy may be compromised within the May 2026 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"accuracy"
+},
+{
+"x0":85.387,
+"y0":-103.529,
+"x1":86.43,
+"y1":-102.48,
+"dataset":"LiDAR (May 2026)",
+"capture":"e2026",
+"note":"Elevation surface accuracy may be compromised within the May 2026 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"accuracy"
+},
+{
+"x0":113.813,
+"y0":-116.905,
+"x1":114.858,
+"y1":-115.854,
+"dataset":"LiDAR (May 2026)",
+"capture":"e2026",
+"note":"Elevation surface accuracy may be compromised within the May 2026 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"accuracy"
+},
+{
+"x0":123.674,
+"y0":-120.386,
+"x1":124.719,
+"y1":-119.334,
+"dataset":"LiDAR (May 2026)",
+"capture":"e2026",
+"note":"An elevation step is present in this area within the May 2026 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"step"
+},
+{
+"x0":114.62,
+"y0":-120.95,
+"x1":115.674,
+"y1":-119.91,
+"dataset":"LiDAR (May 2026)",
+"capture":"e2026",
+"note":"Elevation surface accuracy may be compromised within the May 2026 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"accuracy"
+},
+{
+"x0":123.631,
+"y0":-121.384,
+"x1":124.676,
+"y1":-120.332,
+"dataset":"LiDAR (May 2026)",
+"capture":"e2026",
+"note":"An elevation step is present in this area within the May 2026 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"step"
+},
+{
+"x0":117.336,
+"y0":-127.099,
+"x1":118.389,
+"y1":-126.047,
+"dataset":"LiDAR (May 2026)",
+"capture":"e2026",
+"note":"An elevation step is present in this area within the May 2026 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"step"
+},
+{
+"x0":124.297,
+"y0":-128.435,
+"x1":125.341,
+"y1":-127.382,
+"dataset":"LiDAR (May 2026)",
+"capture":"e2026",
+"note":"An elevation step is present in this area within the May 2026 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"step"
+},
+{
+"x0":124.202,
+"y0":-130.43,
+"x1":125.246,
+"y1":-129.389,
+"dataset":"LiDAR (May 2026)",
+"capture":"e2026",
+"note":"An elevation step is present in this area within the May 2026 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"step"
+},
+{
+"x0":124.149,
+"y0":-131.44,
+"x1":125.194,
+"y1":-130.387,
+"dataset":"LiDAR (May 2026)",
+"capture":"e2026",
+"note":"An elevation step is present in this area within the May 2026 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"step"
+},
+{
+"x0":115.051,
+"y0":-133.011,
+"x1":116.095,
+"y1":-131.959,
+"dataset":"LiDAR (May 2026)",
+"capture":"e2026",
+"note":"Elevation surface accuracy may be compromised within the May 2026 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"accuracy"
+},
+{
+"x0":125.003,
+"y0":-134.488,
+"x1":126.057,
+"y1":-133.435,
+"dataset":"LiDAR (May 2026)",
+"capture":"e2026",
+"note":"An elevation step is present in this area within the May 2026 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"step"
+},
+{
+"x0":133.962,
+"y0":-135.918,
+"x1":135.007,
+"y1":-134.864,
+"dataset":"LiDAR (May 2026)",
+"capture":"e2026",
+"note":"Elevation surface accuracy may be compromised within the May 2026 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"accuracy"
+},
+{
+"x0":134.964,
+"y0":-135.962,
+"x1":136.009,
+"y1":-134.92,
+"dataset":"LiDAR (May 2026)",
+"capture":"e2026",
+"note":"Elevation surface accuracy may be compromised within the May 2026 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"accuracy"
+},
+{
+"x0":133.919,
+"y0":-136.915,
+"x1":134.964,
+"y1":-135.873,
+"dataset":"LiDAR (May 2026)",
+"capture":"e2026",
+"note":"Elevation surface accuracy may be compromised within the May 2026 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"accuracy"
+},
+{
+"x0":134.911,
+"y0":-136.971,
+"x1":135.965,
+"y1":-135.918,
+"dataset":"LiDAR (May 2026)",
+"capture":"e2026",
+"note":"Elevation surface accuracy may be compromised within the May 2026 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"accuracy"
+},
+{
+"x0":135.912,
+"y0":-137.016,
+"x1":136.967,
+"y1":-135.962,
+"dataset":"LiDAR (May 2026)",
+"capture":"e2026",
+"note":"Elevation surface accuracy may be compromised within the May 2026 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"accuracy"
+},
+{
+"x0":114.667,
+"y0":-141.004,
+"x1":115.71,
+"y1":-139.964,
+"dataset":"LiDAR (May 2026)",
+"capture":"e2026",
+"note":"Elevation surface accuracy may be compromised within the May 2026 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"accuracy"
+},
+{
+"x0":139.634,
+"y0":-143.206,
+"x1":140.679,
+"y1":-142.163,
+"dataset":"LiDAR (May 2026)",
+"capture":"e2026",
+"note":"An elevation step is present in this area within the May 2026 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"step"
+},
+{
+"x0":139.58,
+"y0":-144.215,
+"x1":140.635,
+"y1":-143.161,
+"dataset":"LiDAR (May 2026)",
+"capture":"e2026",
+"note":"An elevation step is present in this area within the May 2026 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"step"
+},
+{
+"x0":143.583,
+"y0":-144.408,
+"x1":144.638,
+"y1":-143.353,
+"dataset":"LiDAR (May 2026)",
+"capture":"e2026",
+"note":"Elevation surface accuracy may be compromised within the May 2026 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"accuracy"
+},
+{
+"x0":126.475,
+"y0":-145.586,
+"x1":127.528,
+"y1":-144.533,
+"dataset":"LiDAR (May 2026)",
+"capture":"e2026",
+"note":"An elevation step is present in this area within the May 2026 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"step"
+},
+{
+"x0":149.489,
+"y0":-146.69,
+"x1":150.544,
+"y1":-145.646,
+"dataset":"LiDAR (May 2026)",
+"capture":"e2026",
+"note":"Elevation surface accuracy may be compromised within the May 2026 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"accuracy"
+},
+{
+"x0":150.489,
+"y0":-146.747,
+"x1":151.545,
+"y1":-145.692,
+"dataset":"LiDAR (May 2026)",
+"capture":"e2026",
+"note":"Elevation surface accuracy may be compromised within the May 2026 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"accuracy"
+},
+{
+"x0":149.444,
+"y0":-147.699,
+"x1":150.489,
+"y1":-146.644,
+"dataset":"LiDAR (May 2026)",
+"capture":"e2026",
+"note":"Elevation surface accuracy may be compromised within the May 2026 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"accuracy"
+},
+{
+"x0":150.444,
+"y0":-147.745,
+"x1":151.49,
+"y1":-146.69,
+"dataset":"LiDAR (May 2026)",
+"capture":"e2026",
+"note":"Elevation surface accuracy may be compromised within the May 2026 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"accuracy"
+},
+{
+"x0":145.1,
+"y0":-154.502,
+"x1":146.155,
+"y1":-153.458,
+"dataset":"LiDAR (May 2026)",
+"capture":"e2026",
+"note":"Elevation surface accuracy may be compromised within the May 2026 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"accuracy"
+},
+{
+"x0":143.373,
+"y0":-169.471,
+"x1":144.426,
+"y1":-168.416,
+"dataset":"LiDAR (May 2026)",
+"capture":"e2026",
+"note":"An elevation step is present in this area within the May 2026 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"step"
+},
+{
+"x0":149.141,
+"y0":-174.76,
+"x1":150.184,
+"y1":-173.716,
+"dataset":"LiDAR (May 2026)",
+"capture":"e2026",
+"note":"Elevation surface accuracy may be compromised within the May 2026 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"accuracy"
+},
+{
+"x0":144.039,
+"y0":-176.526,
+"x1":145.092,
+"y1":-175.47,
+"dataset":"LiDAR (May 2026)",
+"capture":"e2026",
+"note":"An elevation step is present in this area within the May 2026 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"step"
+},
+{
+"x0":143.995,
+"y0":-177.524,
+"x1":145.038,
+"y1":-176.48,
+"dataset":"LiDAR (May 2026)",
+"capture":"e2026",
+"note":"An elevation step is present in this area within the May 2026 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"step"
+},
+{
+"x0":143.94,
+"y0":-178.522,
+"x1":144.993,
+"y1":-177.478,
+"dataset":"LiDAR (May 2026)",
+"capture":"e2026",
+"note":"An elevation step is present in this area within the May 2026 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"step"
+},
+{
+"x0":143.896,
+"y0":-179.52,
+"x1":144.938,
+"y1":-178.476,
+"dataset":"LiDAR (May 2026)",
+"capture":"e2026",
+"note":"An elevation step is present in this area within the May 2026 LiDAR dataset. Refer to the readme file for more information.",
+"kind":"step"
+}
+],
+"caveats":{
+"footprints":"Footprints are the bounding extents of each capture; coverage inside an extent can still be partial.",
+"threshold":"Display threshold is not measurement uncertainty. The threshold filters the display; it is not a survey accuracy or confidence limit. Confirm capture accuracy and vertical datum before interpreting small differences.",
+"offsets":"OGIA advises that repeat LiDAR surveys may be vertically offset by 50 to 100 mm and does not recommend LiDAR for comparing ground motion at a single location. Read patterns across an area, not single points.",
+"windows":"Capture dates are survey windows; time maths use their midpoints.",
+"source":"Eleven 1 m LiDAR digital elevation models hosted by OGIA on ArcGIS Online (Arrow Energy surveys 2014 to 2021, OGIA surveys 2022 to 2026). Elevation values are metres AHD. The precomputed surfaces here average the 1 m cells to 32 m and 64 m."
+},
+"readme":"https://www.dlgwv.qld.gov.au/__data/assets/pdf_file/0003/1713837/lidar-tool-readme.pdf",
+"explorer":"https://jeremy7589.github.io/webtest/lidar_explorer/lidar_ogia_app_v2_3.html"
+}

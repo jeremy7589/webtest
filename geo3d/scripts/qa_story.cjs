@@ -20,16 +20,33 @@ fs.mkdirSync(OUT, { recursive: true })
   try { await page.waitForFunction(() => !document.querySelector('#loader') || document.querySelector('#loader').classList.contains('done'), null, { timeout: 240000 }) } catch (e) { logs.push('[timeout] loader did not finish') }
   logs.push(`[info] loaded in ${((Date.now() - t0) / 1000).toFixed(1)}s`)
   page.setDefaultTimeout(180000)
-  try { await page.waitForFunction(() => window.app && app.model.lodId === 'lod1k' && !app._hiresLoading && app.boreSeries, null, { timeout: 240000 }) } catch (e) { logs.push('[warn] hires or bore series not finished') }
+  // the phone layout never loads the 1 km detail, so only wait for it on a desktop viewport
+  try { await page.waitForFunction(() => window.app && app.boreSeries && (app.model.lodId === 'lod1k' || innerWidth < 860) && !app._hiresLoading, null, { timeout: 240000 }) } catch (e) { logs.push('[warn] hires or bore series not finished') }
   const shot = async (name, wait = 1500) => { await page.waitForTimeout(wait); await page.screenshot({ path: `${OUT}/${name}.png`, timeout: 180000 }); logs.push(`[shot] ${name}`) }
   const n = await page.evaluate(() => app.story.chapters.length)
   const want = (s) => !ONLY || ONLY.includes(s)
   const flush = () => fs.writeFileSync(`${OUT}/log.txt`, logs.join('\n'))
   process.on('exit', flush)
+  const state = async (tag) => { try { const st = await page.evaluate(() => ({ year: app.overlays.year, surface: app.surface, opacity: app.context.surfaceOpacity, d3: ['csg', 'wu', 'reg'].filter(k => app.overlays.is3D(k)), on: Object.entries(app.overlays.visible).filter(([, v]) => v).map(([k]) => k).join('.'), counts: app.overlays.columns.counts(), planned: app.overlays.showPlanned, hud: document.querySelector('#readout') && document.querySelector('#readout').textContent })); logs.push(`[state ${tag}] ${JSON.stringify(st)}`) } catch (e) { logs.push(`[state ${tag}] ${e.message}`) } }
   if (want('story')) for (let i = 0; i < n; i++) {
     if (CH && !CH.includes(i)) continue
     const id = await page.evaluate((i) => { app.story.go(i); return app.story.chapters[i].id }, i)
-    await shot(`story-${String(i).padStart(2, '0')}-${id}`, i === 6 ? 7000 : 3500)
+    await shot(`story-${String(i).padStart(2, '0')}-${id}`, i === 6 ? 6000 : 5000)
+    await state(`${i} ${id}`)
+    // chapter 6 runs a two stage time lapse (1995 to 2025, then the plan to 2060): shoot the end state as well
+    if (i === 6) { await shot('story-06-wells-end', 17000); await state('6 wells end') }
+  }
+  // "Explore this view" from chapter 6 during the time lapse: the year must carry over to the Explore timeline
+  if (want('story') && (!CH || CH.includes(6))) {
+    await page.evaluate(() => app.story.go(6))
+    await page.waitForTimeout(5000)
+    // a DOM click: Playwright's actionability checks can take seconds under swiftshader, which lets the lapse run on
+    const mid = await page.evaluate(() => { const y = app.overlays.year; document.querySelector('.story-explore').click(); return y })
+    await page.waitForTimeout(1500)
+    const st = await page.evaluate(() => ({ year: app.overlays.year, tl: document.querySelector('#tl-year').textContent, available: app.timeline.available, hidden: document.querySelector('#timeline').hidden, csg3D: app.overlays.is3D('csg'), surface: app.surface, mode: app.appMode, timelapsing: !!app._timelapsing }))
+    logs.push(`[explore-from-ch6] year during the lapse ${mid} -> ${JSON.stringify(st)}`)
+    await shot('story-06-explore-handoff', 1500)
+    await page.evaluate(() => app.enterStory(0))
   }
   if (want('explore')) {
     await page.evaluate(() => { app.enterExplore(); app.reset(); app.overlays.setMany({ tenures: true, mines: true, mineLabels: true, csg: true, reg: true, rivers: true }); app.preset('overview', false) })

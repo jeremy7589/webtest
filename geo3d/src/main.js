@@ -6,11 +6,13 @@ import { GeoModel, MODE } from './scene/model.js'
 import { SectionTool } from './scene/section.js'
 import { ProbeTool } from './scene/probe.js'
 import { ContextLayer, toMga, toLonLat } from './scene/context.js'
-import { OverlayLayer, CAT_COLORS, OP_COLORS } from './scene/overlays.js'
+import { OverlayLayer, HOLDER_COLORS, ALL_YEARS } from './scene/overlays.js'
 import { LayerPanel } from './ui/layerPanel.js'
 import { Section2D } from './ui/section2d.js'
 import { Hud } from './ui/hud.js'
-import { BorePanel } from './ui/borePanel.js'
+import { BorePanel, tidy } from './ui/borePanel.js'
+import { DataPanel, OPERATOR_NAMES, MINE_STATUS_COLORS, BASIN_FILL_COLORS, CAT_LABELS } from './ui/dataPanel.js'
+import { Timeline } from './ui/timeline.js'
 import { countUp } from './ui/charts.js'
 import { StoryEngine } from './story/engine.js'
 import { CHAPTERS } from './story/chapters.js'
@@ -22,7 +24,9 @@ const $ = (s) => document.querySelector(s)
 const $$ = (s) => [...document.querySelectorAll(s)]
 const isMobile = matchMedia('(pointer: coarse)').matches || innerWidth < 860
 const CONTOURS = [0, 50, 100, 200, 500, 1000]
-const fmt = (v, d = 0) => Number.isFinite(v) ? v.toLocaleString('en-AU', { maximumFractionDigits: d, minimumFractionDigits: d }) : '–'
+const fmt = (v, d = 0) => Number.isFinite(v) ? v.toLocaleString('en-AU', { maximumFractionDigits: d, minimumFractionDigits: d }) : '·'
+const POINT_KEYS = ['csg', 'wu', 'reg']
+const STYLES = { csg: ['operator', 'basin', 'formation'], wu: ['formation', 'volume'], reg: ['category', 'purpose'] }
 const PLACES = { chinchilla: [150.627, -26.738], dalby: [151.263, -27.182], roma: [148.787, -26.567], miles: [150.187, -26.658], wandoan: [149.960, -26.123], toowoomba: [151.954, -27.561], cecilplains: [151.19, -27.53] }
 
 class App {
@@ -39,6 +43,10 @@ class App {
     this.section2d.visibleK = (k) => this.model.layers.get(k).visible
     this.panel = new LayerPanel({ listEl: $('#layer-list'), legendEl: $('#legend'), model: this.model, viewer: this.viewer, onFly: (k) => this.flyToLayer(k) })
     this.borePanel = new BorePanel($('#bore-panel'), this)
+    this.dataPanel = new DataPanel({ root: $('[data-pane="data"]'), legendEl: $('#legend'), app: this, layerPanel: this.panel })
+    this.timeline = null
+    // how a point set is drawn when its row is turned on by hand: the CSG wells as columns, the 30,000 bore sets flat
+    this.pref3D = { csg: true, wu: false, reg: false }
     const q = new URLSearchParams(location.hash.slice(1))
     this.kiosk = q.get('kiosk') === '1'
     if (this.kiosk) document.documentElement.dataset.profile = 'kiosk'
@@ -47,8 +55,10 @@ class App {
     this.mode = MODE.LAYER; this.contourIdx = 0; this.fenceDrawing = false; this.ghost = false; this.appMode = 'story'
     this.state = { exag: 12, explode: 0 }
     this.overlays = null; this.data = null; this.boreSeries = null
+    this.surface = false
+    this.probe.pickGround = (ray) => this._footprintHit(ray)
     this._wireUI(); this._wireHover(); this._wireKeys()
-    this.model.addEventListener('change', () => { this.viewer.requestRender(); this._syncUrlSoon() })
+    this.model.addEventListener('change', () => { this.viewer.requestRender(); this.dataPanel.updateHint(); this._syncUrlSoon() })
     this.section.addEventListener('change', () => this._onSectionChange())
     this.viewer.controls.addEventListener('rest', () => this._syncUrlSoon())
     this.viewer.addEventListener('beforerender', () => { if (this.section.handle.visible) this.section.refreshHandle() })
@@ -69,6 +79,8 @@ class App {
       this.data = await loadOverlays(DATA_BASE, (rec, tot) => { bar.style.width = `${(75 + 20 * rec / (tot || 1)).toFixed(1)}%` })
       this.overlays = new OverlayLayer({ model: this.model, viewer: this.viewer, context: this.context, data: this.data })
       this.context.setTownsVisible(false)
+      this.timeline = new Timeline($('#timeline'), { agg: this.data.agg, onYear: (y) => this.setYear(y) })
+      this.dataPanel.sync()
       loadBoreSeries(DATA_BASE).then(s => { this.boreSeries = s }).catch(e => console.warn('bore series failed', e))
     } catch (e) { console.error('overlays failed', e); status.textContent = 'OGIA layers unavailable, continuing with the model' }
     bar.style.width = '100%'; status.textContent = 'Ready'
@@ -115,7 +127,9 @@ class App {
     document.body.classList.add('mode-story'); document.body.classList.remove('mode-explore')
     $$('#mode-switch button').forEach(b => b.setAttribute('aria-pressed', b.dataset.appmode === 'story'))
     this.borePanel.hide(); if (this.probe.enabled) this.setProbe(false)
+    this._updateTimeline()
     this.story.start(i)
+    this.panel.renderLegend()
   }
   enterExplore(fromStory = true) {
     this.appMode = 'explore'
@@ -123,8 +137,13 @@ class App {
     $$('#mode-switch button').forEach(b => b.setAttribute('aria-pressed', b.dataset.appmode === 'explore'))
     if (this.story.active) this.story.stop()
     if (this._cancelAnim) { this._cancelAnim(); this._cancelAnim = null }
+    // a chapter's faded markers (pointOpacity) have no control in the Data tab, so Explore starts at full opacity;
+    // the timeline bar now carries the year, so the HUD's time lapse line can go
+    if (this.overlays) for (const k of POINT_KEYS) this.overlays.setPointOpacity(k, 1)
+    this.hud.setReadout('')
     if (!isMobile) this._togglePanel(true)
-    if (fromStory) this._toast('Explore mode: the panel on the left has layers, cuts, probe and OGIA data. Press T to return to the story.')
+    if (fromStory) this._toast('Explore mode: the panel on the left has layers, OGIA data, cuts and the probe. Press T to return to the story.')
+    this.dataPanel.sync(); this._updateTimeline()
     this._syncUrlSoon()
   }
 
@@ -132,29 +151,43 @@ class App {
   applyChapter(c, { direction } = {}) {
     const st = c.state; this._applying = true
     if (this._cancelAnim) { this._cancelAnim(); this._cancelAnim = null }
+    this.hud.setReadout('')
     this.borePanel.hide(); this.probe.clear(); if (this.probe.enabled) this.setProbe(false)
     // layers
     if (st.layers === 'all') this.model.setAllVisible(true)
     else if (st.layers === 'none') this.model.setAllVisible(false)
     else for (const L of this.model.layers.values()) this.model.setVisible(L.k, st.layers.includes(L.k))
+    if (st.surface) this.model.setAllVisible(false)   // surface mode: the ground footprint stands in for the formations
     if (this.xray !== !!st.xray) this.setXray(!!st.xray); else if (!st.xray) for (const L of this.model.layers.values()) if (L.opacity !== 1) this.model.setOpacity(L.k, 1)
     if (this.ghost) this.setGhost(false)
     this.setMode(st.palette || 'formation'); this.setContour(st.contour || 0); this.setExaggeration(st.exag || 12)
     this.setExplode(st.explode || 0)
     this.context.setTerrainVisible(st.terrain !== false); $('#tg-terrain').checked = st.terrain !== false
     this.context.setGridVisible(!!st.grid); $('#tg-grid').checked = !!st.grid
+    this.setSurface(!!st.surface)
     // section
     if (st.section) { const sec = st.section; const [lon, lat] = PLACES[sec.through] || PLACES.chinchilla; const [x, y] = toMga(lon, lat); this.section.azimuth = sec.azimuth; this.section.offset = this._offsetFor(sec.azimuth, x, y); this.section.width = sec.width || 40; this._setCut(sec.mode, false) }
     else if (this.section.mode !== 'off') this._setCut('off', false)
     // overlays
     if (this.overlays) {
-      this.overlays.setMany(st.overlays)
-      this.overlays.setYear(st.csgYear ?? 9999); $('#year').value = Math.min(2025, st.csgYear ?? 2025); $('#year-val').textContent = st.csgYear && st.csgYear < 9999 ? st.csgYear : 2025
-      this.overlays.setShowPlanned(!!st.showPlanned); $('#tg-planned').checked = !!st.showPlanned
-      if (st.csgStyle && this.overlays.pointMode.csg !== st.csgStyle) { this.overlays.styleCsg(st.csgStyle); $$('#csg-style button').forEach(b => b.classList.toggle('active', b.dataset.csg === st.csgStyle)) }
-      this.overlays.setRegFilter(st.regAffectedOnly !== false); $('#tg-allbores').checked = st.regAffectedOnly === false
-      $$('#overlay-ctls [data-ov]').forEach(cb => { cb.checked = !!this.overlays.visible[cb.dataset.ov] })
+      const ov = this.overlays
+      ov.setMany(st.overlays)
+      // d3: an array of point keys drawn as columns ('csg' | 'wu' | 'reg'); the older object form still works
+      const d3 = Array.isArray(st.d3) ? st.d3 : Object.entries(st.d3 || {}).filter(([, v]) => v).map(([k]) => k)
+      for (const k of POINT_KEYS) ov.set3D(k, d3.includes(k))
+      ov.setShowPlanned(!!st.showPlanned)
+      ov.setWellSize(st.wellSize || 120); ov.setSizeByVolume(!!st.sizeByVolume)
+      this.setPointStyle('csg', st.csgStyle || 'operator'); this.setPointStyle('wu', st.wuStyle || 'formation'); this.setPointStyle('reg', st.regStyle || 'category')
+      ov.setRegFilter(st.regAffectedOnly !== false); ov.setRegByDrilled(!!st.regByDrilled)
+      // pointOpacity: { csg: 0.3 } fades a set drawn as flat markers (a chapter's background layer)
+      const po = st.pointOpacity || {}
+      for (const k of POINT_KEYS) ov.setPointOpacity(k, Number.isFinite(po[k]) ? po[k] : 1)
+      this.setYear(st.year ?? st.csgYear ?? ALL_YEARS)
+      this.dataPanel.sync()
     }
+    // surfaceOpacity (0.15..1) is explicit in a chapter; otherwise the surface goes translucent over columns
+    this.setSurfaceOpacity(st.surfaceOpacity ?? (this.overlays && this.overlays.any3D() ? 0.5 : 1))
+    this._updateTimeline()
     this._applying = false
     // camera
     const cam = c.camera || { preset: 'overview' }
@@ -184,21 +217,26 @@ class App {
     this._cancelAnim = cancel
     return cancel
   }
-  /** Animate the CSG time-lapse year. */
+  /**
+   * Animate the time-lapse year from one year to another through the shared setYear path (sprites, columns and the
+   * Explore timeline move together). The year stays where the lapse stops: a chapter change applies its own year,
+   * and "Explore this view" keeps the year on the timeline. The HUD keeps the last year line until the next chapter.
+   */
   timelapse(from, to, ms = 10000, onDone) {
     if (!this.overlays) return null
     const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
-    if (reduce) { this.overlays.setYear(to); onDone && onDone(); return null }
+    if (reduce) { this.setYear(to); onDone && onDone(); return null }
     const start = performance.now(); let alive = true, last = -1
-    this.viewer.holdAnimation(true)
+    this.viewer.holdAnimation(true); this._timelapsing = true
+    const readout = (y) => this.timeline ? this.timeline.shortText(y) : `CSG wells producing by ${y}`
     const tick = () => {
       if (!alive) return
       const t = Math.min(1, (performance.now() - start) / ms); const y = Math.floor(from + (to - from) * t)
-      if (y !== last) { last = y; this.overlays.setYear(y); $('#year').value = y; $('#year-val').textContent = y; this.hud.setReadout(`CSG wells producing by ${y}`) }
-      if (t < 1) requestAnimationFrame(tick); else { this.viewer.holdAnimation(false); this.hud.setReadout(''); onDone && onDone() }
+      if (y !== last) { last = y; this.setYear(y); this.hud.setReadout(readout(y)) }
+      if (t < 1) requestAnimationFrame(tick); else { alive = false; this.viewer.holdAnimation(false); this._timelapsing = false; onDone && onDone() }
     }
     requestAnimationFrame(tick)
-    const cancel = () => { if (!alive) return; alive = false; this.viewer.holdAnimation(false); this.hud.setReadout(''); this.overlays.setYear(9999) }
+    const cancel = () => { if (!alive) return; alive = false; this.viewer.holdAnimation(false); this._timelapsing = false; this.hud.setReadout('') }
     this._cancelAnim = cancel
     return cancel
   }
@@ -217,7 +255,17 @@ class App {
     this.setMode('formation'); this.setContour(0); this.setExplode(0); this.setExaggeration(12)
     this.section.setMode('off'); $$('#cut-seg button').forEach(b => b.classList.toggle('active', b.dataset.cut === 'off')); this._cutControls('off')
     this.probe.clear(); this.setProbe(false); this.setGhost(false); if (this.xray) this.setXray(false)
-    if (this.overlays) { this.overlays.setMany({ cma: true, towns: true, tenures: false, mines: false, mineLabels: false, basins: false, rivers: false, highways: false, csg: false, wu: false, reg: false }); this.overlays.setYear(9999); this.overlays.setShowPlanned(false) }
+    this.setSurface(false)
+    if (this.overlays) {
+      const ov = this.overlays
+      ov.setMany({ cma: true, towns: true, tenures: false, mines: false, mineLabels: false, basins: false, rivers: false, highways: false, csg: false, wu: false, reg: false })
+      for (const k of POINT_KEYS) { ov.set3D(k, false); ov.setPointOpacity(k, 1) }
+      ov.setShowPlanned(false); ov.setWellSize(120); ov.setSizeByVolume(false); ov.setRegFilter(true); ov.setRegByDrilled(false)
+      this.setPointStyle('csg', 'operator'); this.setPointStyle('wu', 'formation'); this.setPointStyle('reg', 'category')
+      this.setYear(ALL_YEARS); this.dataPanel.sync()
+    }
+    this.setSurfaceOpacity(1)
+    this._updateTimeline()
   }
   setExaggeration(e) { this.state.exag = e; this.model.setExaggeration(e); $('#exag').value = e; $('#exag-val').textContent = `${e}×`; $('#exag-badge').textContent = `${e}× vertical`; this.viewer.requestRender() }
   setExplode(km) { this.state.explode = km; this.model.setExplode(km); $('#explode').value = km; $('#explode-val').textContent = `${km} km`; this.viewer.requestRender() }
@@ -239,16 +287,88 @@ class App {
   setProbe(on) { this.probe.setEnabled(on); $('#tg-probe').checked = on; if (on) this._showTab('probe') }
   setGhost(on) { this.ghost = on; for (const L of this.model.layers.values()) this.model.setOpacity(L.k, on ? 0.18 : 1); $('#fence-ghost').classList.toggle('active', on); this.viewer.requestRender() }
   setXray(on) { this.xray = on; for (const L of this.model.layers.values()) this.model.setOpacity(L.k, on ? 0.22 : 1); $('#tg-xray').checked = on; this.viewer.requestRender() }
+  /** Surface mode: the ground footprint over the model area, so overlays read when the layers are hidden. */
+  setSurface(on) {
+    this.surface = !!on
+    this.context.setSurface(this.surface)
+    const cb = $('#tg-surface'); if (cb) cb.checked = this.surface
+    const row = $('#surface-row'); if (row) row.classList.toggle('off', !this.surface)
+    this.dataPanel.updateHint(); this._autoSurfaceOpacity()
+    this.viewer.requestRender(); this._syncUrlSoon()
+  }
+  /** Footprint opacity (0.15..1): below 1 the surface is translucent so columns under it read from above. */
+  setSurfaceOpacity(a) { this.context.setSurfaceOpacity(a); this.viewer.requestRender() }
+
+  // ---------------------------------------------------------------- OGIA data API (Data tab, chapters, URL)
+  /** Turn an OGIA layer on or off. Mines carry their labels; towns fall back to the context layer when the overlays failed. */
+  setOverlay(key, on) {
+    on = !!on
+    if (!this.overlays) { if (key === 'towns') this.context.setTownsVisible(on); return }
+    const ov = this.overlays
+    if (POINT_KEYS.includes(key) && on && !ov.visible[key]) ov.set3D(key, this.pref3D[key])
+    ov.set(key, on)
+    if (key === 'mines') ov.set('mineLabels', on)
+    this._afterDataChange()
+  }
+  /** Draw a point set as columns to depth (true) or as flat markers (false). */
+  set3D(key, on) { if (!this.overlays) return; this.pref3D[key] = !!on; this.overlays.set3D(key, !!on); this._afterDataChange() }
+  /** Colour rule: csg operator | basin | formation, wu formation | volume, reg category | purpose. */
+  setPointStyle(key, mode) {
+    const ov = this.overlays; if (!ov || !STYLES[key] || !STYLES[key].includes(mode) || ov.pointMode[key] === mode) return
+    if (key === 'csg') ov.styleCsg(mode); else if (key === 'wu') ov.styleWu(mode); else ov.styleReg(mode)
+    this._afterDataChange()
+  }
+  setRegFilter(onlyAffected) { if (!this.overlays) return; this.overlays.setRegFilter(onlyAffected); this._afterDataChange() }
+  setShowPlanned(on) { if (!this.overlays) return; this.overlays.setShowPlanned(on); this._afterDataChange() }
+  setSizeByVolume(on) { if (!this.overlays) return; this.overlays.setSizeByVolume(on); this._afterDataChange() }
+  setRegByDrilled(on) { if (!this.overlays) return; this.overlays.setRegByDrilled(on); this._afterDataChange() }
+  /** Column radius in metres (40..400). */
+  setWellSize(m) { if (!this.overlays) return; this.overlays.setWellSize(m); const v = $('#wellsize-val'); if (v) v.textContent = `${Math.round(m)} m`; this._syncUrlSoon() }
+  /** The year shown (1995..2060) or ALL_YEARS: drives sprites and columns, the timeline bar, the legend and the URL. */
+  setYear(y) {
+    if (!this.overlays) return
+    y = y === ALL_YEARS || !Number.isFinite(y) ? ALL_YEARS : Math.max(1995, Math.min(2060, Math.round(y)))
+    const prev = this.overlays.year
+    this.overlays.setYear(y)
+    if (this.timeline) this.timeline.setYear(y)
+    if ((prev === ALL_YEARS) !== (y === ALL_YEARS) && this.appMode === 'explore' && !this._applying) this.panel.renderLegend()
+    this._syncUrlSoon()
+  }
+  /** Hide every formation and show the ground surface, so the columns and polygons read from above. */
+  surfaceOnly() { this.model.setAllVisible(false); if (this.xray) this.setXray(false); if (this.ghost) this.setGhost(false); this.setSurface(true) }
+  /** The surface goes translucent while columns hang under it, so they read from above; opaque otherwise. */
+  _autoSurfaceOpacity() { if (this.surface && !this._applying) this.setSurfaceOpacity(this.overlays && this.overlays.any3D() ? 0.5 : 1) }
+  _afterDataChange() { if (this._applying) return; this.dataPanel.sync(); this._updateTimeline(); this._autoSurfaceOpacity(); this._syncUrlSoon() }
+  /** The timeline bar shows in Explore while the CSG wells or the water supply bores are on. */
+  _updateTimeline() {
+    if (!this.timeline) return
+    const ov = this.overlays, on = this.appMode === 'explore' && !!ov && (ov.visible.csg || ov.visible.wu)
+    this.timeline.setAvailable(on)
+    document.body.classList.toggle('has-timeline', on)
+  }
 
   // ---------------------------------------------------------------- camera
-  /** Generic camera: look at (x,y,z world km) from distance along azimuth (deg clockwise from north) and elevation (deg). */
-  cameraTo({ x = 0, y = 0, z = 0, dz = 0, place, dist = 300, az = 160, el = 35, transition = true }) {
-    if (place) { const [lon, lat] = PLACES[place]; const [mx, my] = toMga(lon, lat); x = (mx - this.model.cx) / 1000; y = (my - this.model.cy) / 1000; if (this.overlays) z = this.overlays.groundKm(x, y) * this.model.exag }
+  /**
+   * Generic camera: look at (x,y,z world km) from distance along azimuth (deg clockwise from north) and elevation (deg).
+   * The look target can sit off the subject so the subject lands clear of the story card: `lift` moves the target
+   * toward the camera (the subject rises in the frame, for the phone's bottom sheet) and `shift` moves it to the left
+   * (the subject moves right, clear of the desktop card); both are fractions of the ground distance.
+   */
+  cameraTo({ x = 0, y = 0, z = 0, dz = 0, place, dist = 300, az = 160, el = 35, lift = 0, shift = 0, transition = true }) {
+    if (place) { [x, y] = this._placeKm(place); z = this._groundZ(x, y) }
     z += dz
     const a = az * Math.PI / 180, e = el * Math.PI / 180
     const px = x + Math.sin(a) * Math.cos(e) * dist, py = y + Math.cos(a) * Math.cos(e) * dist, pz = z + Math.sin(e) * dist
-    return this.viewer.controls.setLookAt(px, py, pz, x, y, z, transition)
+    const k = dist * Math.cos(e), fx = -Math.sin(a), fy = -Math.cos(a), rx = fy, ry = -fx   // forward and right on the ground
+    const tx = x - (lift * fx + shift * rx) * k, ty = y - (lift * fy + shift * ry) * k
+    return this.viewer.controls.setLookAt(px, py, pz, tx, ty, z, transition)
   }
+  /** Scene km of a named place (PLACES). */
+  _placeKm(name) { const [lon, lat] = PLACES[name]; const [mx, my] = toMga(lon, lat); return [(mx - this.model.cx) / 1000, (my - this.model.cy) / 1000] }
+  /** A point part way (t) from one place to another, nudged north by dy km. */
+  _between(a, b, t = 0.5, dy = 0) { const [ax, ay] = this._placeKm(a), [bx, by] = this._placeKm(b); return [ax + (bx - ax) * t, ay + (by - ay) * t + dy] }
+  /** Ground height in world units (exaggerated km) at a scene point, for camera targets. */
+  _groundZ(x, y) { return this.overlays ? this.overlays.groundKm(x, y) * this.model.exag : 0 }
   preset(name, transition = true) {
     const box = this._modelBox(); const c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3())
     const ctl = this.viewer.controls
@@ -269,10 +389,21 @@ class App {
         const d = Math.max(ws.x, ws.y, ws.z) * 1.55
         return look(wc.x + d * 0.75, wc.y - d * 0.72, wc.z + d * 0.5, wc.x, wc.y, wc.z)
       }
+      case 'map': {   // straight down, the model clear of the story card: right of it on a desktop, above it on a phone
+        const dx = isMobile ? 0 : -s.x * 0.2, dy = isMobile ? -s.y * 1.05 : 0, h = s.y * (isMobile ? 5.1 : 1.45)
+        return look(c.x + dx, c.y + dy - 0.001, h, c.x + dx, c.y + dy, c.z)
+      }
       case 'gasfields': return this.cameraTo({ place: 'miles', dist: 330, az: 150, el: 48, transition })
+      // the column chapters: low enough that the wells read as depth, the subject clear of the card
+      case 'wells': return this.cameraTo({ place: 'miles', dist: isMobile ? 380 : 245, az: 150, el: isMobile ? 42 : 32, shift: isMobile ? 0 : 0.2, lift: isMobile ? 0.3 : 0, transition })
+      // the water bores: the Condamine Alluvium and the Main Range Volcanics carry the biggest share, so the camera sits
+      // over the Darling Downs between Chinchilla and Toowoomba with the Hutton country towards Roma in the distance
+      case 'users': { const [x, y] = this._between('dalby', 'cecilplains', 0.4, 6); return this.cameraTo({ x, y, z: this._groundZ(x, y), dist: isMobile ? 330 : 230, az: 150, el: isMobile ? 46 : 38, shift: isMobile ? 0 : 0.16, lift: isMobile ? 0.3 : 0, transition }) }
+      case 'affected': { const [x, y] = this._between('chinchilla', 'dalby', 0.5, 0); return this.cameraTo({ x, y, z: this._groundZ(x, y), dist: isMobile ? 250 : 175, az: 160, el: isMobile ? 46 : 40, shift: isMobile ? 0 : 0.16, lift: isMobile ? 0.3 : 0, transition }) }
+      case 'next': return this.cameraTo({ place: 'miles', dist: isMobile ? 700 : 520, az: 160, el: 42, shift: isMobile ? 0 : 0.14, lift: isMobile ? 0.28 : 0, transition })
       case 'pressure': return this.cameraTo({ place: 'chinchilla', dist: 185, az: 202, el: 11, dz: -12, transition })
       case 'condamine-cut': return this.cameraTo({ place: 'cecilplains', dist: 95, az: 188, el: 16, dz: -9, transition })
-      case 'subsidence': return this.cameraTo({ place: 'cecilplains', dist: 150, az: 215, el: 30, transition })
+      case 'subsidence': return this.cameraTo({ place: 'cecilplains', dist: isMobile ? 220 : 150, az: 215, el: isMobile ? 40 : 30, shift: isMobile ? 0 : 0.15, lift: isMobile ? 0.3 : 0, transition })
       case 'condamine': return this.cameraTo({ place: 'dalby', dist: 190, az: 150, el: 40, transition })
       case 'condamine-low': return this.cameraTo({ place: 'cecilplains', dist: 120, az: 200, el: 24, transition })
       case 'trough': { const [x, y] = [771000, 7120500]; const tx = (x - this.model.cx) / 1000, ty = (y - this.model.cy) / 1000; return look(tx + 120, ty - 260, 150, tx, ty, -3 * this.model.exag) }
@@ -301,8 +432,9 @@ class App {
     $('#panel-open').addEventListener('click', () => this._togglePanel(true))
     $$('#mode-switch button').forEach(b => b.addEventListener('click', () => b.dataset.appmode === 'story' ? this.enterStory(Math.max(0, this.story.i)) : this.enterExplore()))
     // layers
-    $('#layers-all').addEventListener('click', () => this.model.setAllVisible(true))
-    $('#layers-none').addEventListener('click', () => this.model.setAllVisible(false))
+    $('#layers-all').addEventListener('click', () => { this.model.setAllVisible(true); this.setSurface(false) })
+    $('#layers-none').addEventListener('click', () => { this.model.setAllVisible(false); this.setSurface(true) })
+    $('#tg-surface').addEventListener('change', (e) => this.setSurface(e.target.checked))
     $('#layers-surat').addEventListener('click', () => { for (const L of this.model.layers.values()) this.model.setVisible(L.k, L.k <= 16) })
     $('#layers-bowen').addEventListener('click', () => { for (const L of this.model.layers.values()) this.model.setVisible(L.k, L.k >= 17) })
     // view
@@ -311,7 +443,6 @@ class App {
     $$('#mode-seg button').forEach(b => b.addEventListener('click', () => this.setMode(b.dataset.mode)))
     $('#contour').addEventListener('input', (e) => this.setContour(Number(e.target.value)))
     $('#tg-terrain').addEventListener('change', (e) => this.context.setTerrainVisible(e.target.checked))
-    $('#tg-towns').addEventListener('change', (e) => { if (this.overlays) this.overlays.set('towns', e.target.checked); else this.context.setTownsVisible(e.target.checked) })
     $('#tg-grid').addEventListener('change', (e) => this.context.setGridVisible(e.target.checked))
     $('#tg-faults').addEventListener('change', (e) => this._setFaults(e.target.checked))
     $('#tg-xray').addEventListener('change', (e) => this.setXray(e.target.checked))
@@ -321,12 +452,7 @@ class App {
     $('#tg-shadows').checked = !isMobile; $('#tg-ao').checked = !isMobile
     $('#tg-hires').addEventListener('change', (e) => { if (e.target.checked) this._loadHires() })
     $$('#presets .chip').forEach(b => b.addEventListener('click', () => this.preset(b.dataset.preset)))
-    // OGIA overlays
-    $$('#overlay-ctls [data-ov]').forEach(cb => cb.addEventListener('change', () => { if (!this.overlays) return; this.overlays.set(cb.dataset.ov, cb.checked); if (cb.dataset.ov === 'mines') this.overlays.set('mineLabels', cb.checked); this._syncUrlSoon() }))
-    $('#tg-planned').addEventListener('change', (e) => this.overlays && this.overlays.setShowPlanned(e.target.checked))
-    $('#tg-allbores').addEventListener('change', (e) => this.overlays && this.overlays.setRegFilter(!e.target.checked))
-    $('#year').addEventListener('input', (e) => { const y = Number(e.target.value); $('#year-val').textContent = y; if (this.overlays) this.overlays.setYear(y >= 2025 ? 9999 : y) })
-    $$('#csg-style button').forEach(b => b.addEventListener('click', () => { $$('#csg-style button').forEach(x => x.classList.toggle('active', x === b)); this.overlays && this.overlays.styleCsg(b.dataset.csg) }))
+    // OGIA data: the Data tab wires itself (dataPanel.js) and calls the setOverlay / set3D / setPointStyle family above
     // cut
     $$('#cut-seg button').forEach(b => b.addEventListener('click', () => this._setCut(b.dataset.cut)))
     $('#azimuth').addEventListener('input', (e) => { this.section.setAzimuth(Number(e.target.value)); this._azLabel() })
@@ -349,25 +475,27 @@ class App {
     $('#btn-help').addEventListener('click', () => this._help(true))
     $('#help-close').addEventListener('click', () => this._help(false))
     $('#help').addEventListener('click', (e) => { if (e.target === $('#help')) this._help(false) })
-    // clicks on the model: points first (bore / well detail), then fence vertices
+    // clicks on the model: points first (well or bore detail), then the probe, fence vertices, then polygons (mine, tenure, basin, CMA)
     const canvas = this.viewer.canvas; let down = null
     canvas.addEventListener('pointerdown', (e) => { if (e.button === 0) down = { x: e.clientX, y: e.clientY, t: performance.now() } })
     canvas.addEventListener('pointerup', (e) => {
       if (!down) return; const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y), dt = performance.now() - down.t; down = null
       if (moved > 6 || dt > 600) return
-      const hitPt = this._pickPoint(e.clientX, e.clientY, isMobile ? 18 : 10)
+      const ctx = this._pickContext(e.clientX, e.clientY)
+      const hitPt = this._pickPoint(ctx, isMobile ? 18 : 10)
       if (hitPt) { this._openPoint(hitPt); return }
-      if (this.section.mode !== 'fence' || !this.fenceDrawing) return
-      const p = this._rayToModel(e.clientX, e.clientY); if (!p) return
-      this.section.addFencePoint({ x: p.x, y: p.y })
+      if (this.probe.enabled) return   // the probe tool owns this click
+      if (this.section.mode === 'fence' && this.fenceDrawing) { const p = this._rayToModel(e.clientX, e.clientY); if (p) this.section.addFencePoint({ x: p.x, y: p.y }); return }
+      const poly = this._pickPolygon(ctx)
+      if (poly) this._openPolygon(poly)
     })
     canvas.addEventListener('dblclick', () => { if (this.section.mode === 'fence') this.fenceDrawing = false })
     if (isMobile) this._togglePanel(false)
   }
   _showTab(name) { $$('.tab').forEach(t => { const on = t.dataset.tab === name; t.classList.toggle('active', on); t.setAttribute('aria-selected', on) }); $$('.tabpane').forEach(p => p.classList.toggle('active', p.dataset.pane === name)); this._togglePanel(true) }
-  _togglePanel(open) { $('#panel').classList.toggle('collapsed', !open); $('#panel-open').hidden = open; $('#panel-collapse').setAttribute('aria-expanded', open) }
+  _togglePanel(open) { $('#panel').classList.toggle('collapsed', !open); $('#panel-open').hidden = open; $('#panel-collapse').setAttribute('aria-expanded', open); document.body.classList.toggle('sheet-open', !!open) }
   _help(open) { const d = $('#help'); if (open) { this._updateStats(); if (!d.open) d.showModal() } else if (d.open) d.close() }
-  _azLabel() { const a = this.section.azimuth; const names = { 0: 'N–S', 45: 'NE–SW', 90: 'E–W', 135: 'NW–SE' }; const near = Object.keys(names).map(Number).find(x => Math.abs(x - a) < 3); $('#az-val').textContent = near !== undefined ? names[near] : `${a}°` }
+  _azLabel() { const a = this.section.azimuth; const names = { 0: 'N to S', 45: 'NE to SW', 90: 'E to W', 135: 'NW to SE' }; const near = Object.keys(names).map(Number).find(x => Math.abs(x - a) < 3); $('#az-val').textContent = near !== undefined ? names[near] : `${a}°` }
   _cutControls(mode) { $('#cut-plane-ctls').hidden = !(mode === 'slice' || mode === 'slab'); $('#width-ctl').hidden = mode !== 'slab'; $('#cut-fence-ctls').hidden = mode !== 'fence' }
   _setCut(mode, showTab = true) {
     $$('#cut-seg button').forEach(b => b.classList.toggle('active', b.dataset.cut === mode))
@@ -401,27 +529,55 @@ class App {
   }
   _rayToModel(clientX, clientY) {
     const ray = this._ray(clientX, clientY)
-    const hit = this.model.pick(ray)
-    if (hit) return hit.point
+    const hit = this.model.pick(ray), fp = this._footprintHit(ray)
+    if (hit && (!fp || hit.distance <= fp.distance)) return hit.point
+    if (fp) return fp.point
     const p = new THREE.Vector3(); if (ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), p)) return p
     return null
   }
-  /** Ground point under the cursor (also the terrain outside the model). */
-  _groundUnder(clientX, clientY) {
-    const ray = this._ray(clientX, clientY)
-    const hit = this.model.pick(ray); if (hit) return hit.point
-    if (this.context.terrain) { const t = ray.intersectObject(this.context.terrain, false)[0]; if (t) return t.point }
+  /** Nearest unclipped hit on the surface footprint (surface mode), or null. */
+  _footprintHit(ray) {
+    const fp = this.context.footprint; if (!fp || !fp.visible) return null
+    const planes = this.model.clipPlanes, prev = ray.firstHitOnly
+    ray.firstHitOnly = planes.length === 0 && prev !== false
+    const hits = ray.intersectObject(fp, false); ray.firstHitOnly = prev
+    for (const h of hits) { let clipped = false; for (const p of planes) if (p.distanceToPoint(h.point) < -1e-6) { clipped = true; break } if (!clipped) return h }
     return null
   }
-  _pickPoint(clientX, clientY, px = 10) {
+  /** What the ray lands on: { point, kind: 'model' | 'footprint' | 'terrain', k } or null (the model layers, the surface footprint, the terrain outside). */
+  _groundHit(ray) {
+    const hit = this.model.pick(ray), fp = this._footprintHit(ray)
+    if (hit && (!fp || hit.distance <= fp.distance)) return { point: hit.point, kind: 'model', k: hit.k }
+    if (fp) return { point: fp.point, kind: 'footprint' }
+    if (this.context.terrain) { const t = ray.intersectObject(this.context.terrain, false)[0]; if (t) return { point: t.point, kind: 'terrain' } }
+    return null
+  }
+  /** One ray and one ground hit per pointer event, shared by the point, formation and polygon tests. */
+  _pickContext(clientX, clientY) { const ray = this._ray(clientX, clientY); return { ray, g: this._groundHit(ray) } }
+  /** Point feature under the cursor as { key, index, dist }: columns by ray when a set is in 3D, sprites by nearest point on the ground. */
+  _pickPoint(ctx, px = 10) {
     if (!this.overlays) return null
-    const g = this._groundUnder(clientX, clientY); if (!g) return null
-    const cam = this.viewer.camera, dist = cam.position.distanceTo(g)
+    const { ray, g } = ctx, gp = g ? g.point : null
+    const cam = this.viewer.camera, dist = gp ? cam.position.distanceTo(gp) : this.viewer.controls.distance
     const kmPerPx = 2 * dist * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) / this.viewer.container.clientHeight
     const radius = px * kmPerPx
     let best = null
-    for (const key of ['reg', 'csg', 'wu']) { const n = this.overlays.nearest(key, g.x, g.y, radius); if (n && (!best || n.dist < best.dist)) best = { key, ...n } }
+    if (this.overlays.any3D()) { const c = this.overlays.pick(ray, radius * 0.5); if (c) best = { key: c.key, index: c.index, dist: 0, point: c.point } }
+    if (!gp) return best
+    for (const key of ['reg', 'csg', 'wu']) { if (this.overlays.is3D(key)) continue; const n = this.overlays.nearest(key, gp.x, gp.y, radius); if (n && (!best || n.dist < best.dist)) best = { key, ...n } }
     return best
+  }
+  /**
+   * Polygon under the ground hit: mines over tenures over basins, each only while its layer is on. The CMA answers a
+   * click in Explore only, and only off the model (on the surface footprint or the terrain), so clicking a formation
+   * never opens it; hover never names the CMA, which would sit under the whole model.
+   */
+  _pickPolygon(ctx, hover = false) {
+    const ov = this.overlays, g = ctx.g
+    if (!ov || !g || !ov.anyPolygonOn()) return null
+    const kinds = ['mines', 'tenures', 'basins']
+    if (!hover && this.appMode === 'explore' && g.kind !== 'model') kinds.push('cma')
+    return ov.polygonAt(g.point.x, g.point.y, { kinds })
   }
   _openPoint(hit) {
     this.overlays.setSelected(hit.key, hit.index)
@@ -429,11 +585,21 @@ class App {
     else if (hit.key === 'wu') this.borePanel.showWaterUse(hit.index)
     else this.borePanel.showCsg(hit.index)
   }
+  _openPolygon(hit) { this.overlays.setSelected(null, -1); this.borePanel.showPolygon(hit) }
   _pointLabel(hit) {
-    const D = this.data, L = D.lookups
-    if (hit.key === 'reg') { const P = D.points.reg, i = hit.index; const cat = L.cat[P.cat[i]]; return { color: CAT_COLORS[P.cat[i]], title: `Bore RN ${P.rn[i]}`, sub: `${L.regFormations[P.form[i]]} · ${cat === 'Not listed' ? 'not predicted to be affected' : cat}` } }
-    if (hit.key === 'wu') { const P = D.points.wu, i = hit.index; return { color: '#4cc9f0', title: `Water supply bore RN ${P.rn[i]}`, sub: `${L.wuFormations[P.form[i]]} · ${fmt(P.ml[i])} ML on record` } }
-    const P = D.points.csg, i = hit.index; return { color: OP_COLORS[P.op[i]] || '#8d99ae', title: P.planned[i] ? 'Planned CSG well' : 'CSG well', sub: `${L.operators[P.op[i]] || 'Other'} · ${L.basins[P.basin[i]]}${P.first[i] ? ` · since ${P.first[i]}` : ''}` }
+    const D = this.data, L = D.lookups, i = hit.index, color = `#${this.overlays.colourFn(hit.key)(i).getHexString()}`
+    if (hit.key === 'reg') { const P = D.points.reg; const cat = L.cat[P.cat[i]]; return { color, title: `Bore RN ${P.rn[i]}`, sub: `${L.regFormations[P.form[i]] || 'formation not recorded'} · ${CAT_LABELS[cat] || cat}` } }
+    if (hit.key === 'wu') { const P = D.points.wu; return { color, title: `Water supply bore RN ${P.rn[i]}`, sub: `${L.wuFormations[P.form[i]] || 'formation not recorded'} · ${fmt(P.ml[i])} ML on record` } }
+    const P = D.points.csg, code = L.operators[P.op[i]], name = P.name ? P.name(i) : 'CSG well', planned = !!P.planned[i]
+    const when = planned ? (P.start && P.start[i] ? ` · from ${P.start[i]}` : '') : (P.first[i] ? ` · since ${P.first[i]}` : '')
+    return { color, title: planned ? `Planned well ${name}` : name, sub: `${OPERATOR_NAMES[code] || code || 'Other'} · ${L.basins[P.basin[i]]}${when}` }
+  }
+  _polygonLabel(hit) {
+    const D = this.data
+    if (hit.kind === 'tenures') { const t = D.tenures[hit.index]; return { color: HOLDER_COLORS[t.holder] || HOLDER_COLORS.Other, title: t.holder, sub: `${t.tenure} · ${fmt(t.existing)} existing wells · ${fmt(t.future)} planned` } }
+    if (hit.kind === 'mines') { const m = D.mines[hit.index]; return { color: MINE_STATUS_COLORS[m.status] || MINE_STATUS_COLORS.Proposed, title: m.project || m.mine || 'Coal mine', sub: `coal mine · ${(m.status || 'status not recorded').toLowerCase()}${m.operator ? ` · ${m.operator}` : ''}` } }
+    if (hit.kind === 'basins') { const b = D.basins[hit.index]; return { color: BASIN_FILL_COLORS[b.name] || BASIN_FILL_COLORS.other, title: b.name, sub: b.age ? tidy(b.age).toLowerCase() : 'structural basin' } }
+    return { color: '#ffffff', title: 'Surat Cumulative Management Area', sub: 'declared 2011 · click for details' }
   }
   _setFaults(on) {
     if (!this.faultGroup) {
@@ -465,37 +631,42 @@ class App {
   _wireHover() {
     const chip = $('#hover-chip'); let last = 0, hoverK = null
     const canvas = this.viewer.canvas
+    const clearK = () => { if (hoverK !== null) { this.model.setHighlight(hoverK, false); hoverK = null; this.viewer.requestRender() } }
+    const place = (e, html) => { chip.innerHTML = html; chip.style.left = `${e.clientX}px`; chip.style.top = `${e.clientY}px`; chip.hidden = false }
+    const named = (lab) => `<i style="background:${lab.color}"></i><span>${lab.title}${lab.sub ? `<small class="sub">${lab.sub}</small>` : ''}</span>`
     canvas.addEventListener('pointermove', (e) => {
       if (isMobile) return
       const now = performance.now(); if (now - last < 40) return; last = now
       if (e.buttons) { chip.hidden = true; return }
-      // points take priority
-      const pt = this._pickPoint(e.clientX, e.clientY, 9)
-      if (pt) {
-        if (hoverK !== null) { this.model.setHighlight(hoverK, false); hoverK = null; this.viewer.requestRender() }
-        const lab = this._pointLabel(pt)
-        chip.innerHTML = `<i style="background:${lab.color}"></i><span>${lab.title}<small class="sub">${lab.sub}</small></span>`
-        chip.style.left = `${e.clientX}px`; chip.style.top = `${e.clientY}px`; chip.hidden = false; canvas.style.cursor = 'pointer'
+      const ctx = this._pickContext(e.clientX, e.clientY), g = ctx.g
+      // points take priority, then a formation (with the polygon under it as a second line), then a polygon on its own
+      const pt = this._pickPoint(ctx, 9)
+      if (pt) { clearK(); place(e, named(this._pointLabel(pt))); canvas.style.cursor = 'pointer'; return }
+      const poly = this.probe.enabled ? null : this._pickPolygon(ctx, true)
+      canvas.style.cursor = poly ? 'pointer' : ''
+      if (!g || g.kind !== 'model') {
+        clearK()
+        if (poly) place(e, named(this._polygonLabel(poly))); else chip.hidden = true
+        if (g && !this._timelapsing) this._readoutAt(g.point)
         return
       }
-      canvas.style.cursor = ''
-      const ray = this._ray(e.clientX, e.clientY)
-      const hit = this.model.pick(ray)
-      if (hoverK !== null && (!hit || hit.k !== hoverK)) { this.model.setHighlight(hoverK, false); hoverK = null; this.viewer.requestRender() }
-      if (!hit) { chip.hidden = true; return }
-      if (hoverK !== hit.k) { hoverK = hit.k; this.model.setHighlight(hit.k, true); this.viewer.requestRender() }
-      const f = byK[hit.k]
-      const localZ = (hit.point.z / this.model.exag - this.model.explodeOffsetKm(hit.k)) * 1000
-      const x = hit.point.x * 1000 + this.model.cx, y = hit.point.y * 1000 + this.model.cy
+      if (hoverK !== g.k) { clearK(); hoverK = g.k; this.model.setHighlight(g.k, true); this.viewer.requestRender() }
+      const f = byK[g.k]
+      const localZ = (g.point.z / this.model.exag - this.model.explodeOffsetKm(g.k)) * 1000
+      const x = g.point.x * 1000 + this.model.cx, y = g.point.y * 1000 + this.model.cy
       const col = this.model.grid.column(x, y)
       const depth = col && Number.isFinite(col.ground) ? col.ground - localZ : NaN
-      const Lc = col && col.layers.find(l => l.k === hit.k)
-      chip.innerHTML = `<i style="background:${this.model.layerColor(hit.k)}"></i><span>${f.k} · ${f.name}</span><small>${fmt(localZ)} m AHD${Number.isFinite(depth) && depth > 1 ? ` · ${fmt(depth)} m deep` : ''}${Lc && Lc.active ? ` · ${fmt(Lc.thick)} m thick` : ''}</small>`
-      chip.style.left = `${e.clientX}px`; chip.style.top = `${e.clientY}px`; chip.hidden = false
-      const [lon, lat] = toLonLat(x, y)
-      this.hud.setReadout(`E ${fmt(x)}  N ${fmt(y)}\n${Math.abs(lat).toFixed(4)}°S, ${lon.toFixed(4)}°E`)
+      const Lc = col && col.layers.find(l => l.k === g.k)
+      const under = poly ? `<small class="sub">${this._polygonLabel(poly).title}</small>` : ''
+      place(e, `<i style="background:${this.model.layerColor(g.k)}"></i><span>${f.k} · ${f.name}${under}</span><small>${fmt(localZ)} m AHD${Number.isFinite(depth) && depth > 1 ? ` · ${fmt(depth)} m deep` : ''}${Lc && Lc.active ? ` · ${fmt(Lc.thick)} m thick` : ''}</small>`)
+      if (!this._timelapsing) this._readoutAt(g.point)
     })
-    canvas.addEventListener('pointerleave', () => { chip.hidden = true; canvas.style.cursor = ''; if (hoverK !== null) { this.model.setHighlight(hoverK, false); hoverK = null; this.viewer.requestRender() } })
+    canvas.addEventListener('pointerleave', () => { chip.hidden = true; canvas.style.cursor = ''; clearK() })
+  }
+  _readoutAt(p) {
+    const x = p.x * 1000 + this.model.cx, y = p.y * 1000 + this.model.cy
+    const [lon, lat] = toLonLat(x, y)
+    this.hud.setReadout(`E ${fmt(x)}  N ${fmt(y)}\n${Math.abs(lat).toFixed(4)}°S, ${lon.toFixed(4)}°E`)
   }
 
   // ---------------------------------------------------------------- keys
@@ -508,6 +679,8 @@ class App {
       if (k === '?') { this._help(!$('#help').open); e.preventDefault(); return }
       if (k === 'escape') { this._help(false); this.borePanel.hide(); if (this.section.mode === 'fence') this.section.clearFence(); e.preventDefault(); return }
       if (this.appMode === 'story') return   // the story engine owns the arrows and space
+      const tl = this.timeline && this.timeline.available ? this.timeline : null
+      if (k === ' ' && tl && e.target.tagName !== 'BUTTON') { tl.toggle(); e.preventDefault(); return }
       if (/^[1-6]$/.test(k)) this.preset(presets[Number(k) - 1])
       else if (k === 's') this._setCut(this.section.mode === 'slice' ? 'off' : 'slice')
       else if (k === 'b') this._setCut(this.section.mode === 'slab' ? 'off' : 'slab')
@@ -518,6 +691,7 @@ class App {
       else if (k === ']') this.setExaggeration(Math.min(40, this.state.exag + 1))
       else if (k === 'arrowleft' || k === 'arrowright') {
         if (this.section.mode === 'slice' || this.section.mode === 'slab') { const [lo, hi] = this.section.offsetRange(); this.section.setOffset(Math.min(hi, Math.max(lo, this.section.offset + (k === 'arrowright' ? 5 : -5)))) }
+        else if (tl) tl.nudge(k === 'arrowright' ? 1 : -1)
         else return
       }
       else if (k === 'h') this._togglePanel($('#panel').classList.contains('collapsed'))
@@ -532,7 +706,7 @@ class App {
     const [lon, lat] = toLonLat(col.x, col.y)
     const rows = col.layers.map(L => {
       const f = byK[L.k]
-      if (!L.active) return `<div class="probe-row absent"><span class="bar" style="background:${f.color}"></span><div class="nm">${f.name}<small>absent</small></div><span class="v">–</span><span class="v">–</span></div>`
+      if (!L.active) return `<div class="probe-row absent"><span class="bar" style="background:${f.color}"></span><div class="nm">${f.name}<small>absent</small></div><span class="v">·</span><span class="v">·</span></div>`
       const depthTop = col.ground - L.top
       return `<div class="probe-row" title="${f.name}: top ${fmt(L.top)} m AHD, base ${fmt(L.bot)} m AHD"><span class="bar" style="background:${f.color}"></span><div class="nm">${f.name}<small>${fmt(depthTop)} m deep · ${fmt(L.thick)} m thick</small></div><span class="v">${fmt(L.top)}</span><span class="v">${fmt(L.bot)}</span></div>`
     }).join('')
@@ -594,7 +768,22 @@ class App {
     const vis = [...this.model.layers.values()].map(L => L.visible ? '1' : '0').join(''); if (vis.includes('0')) q.set('l', vis)
     if (this.section.mode === 'slice' || this.section.mode === 'slab') q.set('s', `${this.section.mode},${this.section.azimuth},${this.section.offset.toFixed(1)},${this.section.width}`)
     if (this.probe.column) q.set('p', `${this.probe.column.x.toFixed(0)},${this.probe.column.y.toFixed(0)}`)
-    if (this.overlays) { const on = Object.entries(this.overlays.visible).filter(([k, v]) => v && !['cma', 'towns'].includes(k)).map(([k]) => k); if (on.length) q.set('o', on.join('.')) }
+    if (this.overlays) {
+      const ov = this.overlays
+      const on = Object.entries(ov.visible).filter(([k, v]) => v && !['cma', 'towns', 'mineLabels'].includes(k)).map(([k]) => k); if (on.length) q.set('o', on.join('.'))
+      const off = ['cma', 'towns'].filter(k => !ov.visible[k]); if (off.length) q.set('off', off.join('.'))
+      const d3 = POINT_KEYS.filter(k => ov.is3D(k)); if (d3.length) q.set('d3', d3.join('.'))
+      if (ov.year !== ALL_YEARS) q.set('yr', ov.year)
+      if (ov.wellSize !== 120) q.set('wr', ov.wellSize)
+      if (ov.pointMode.csg !== 'operator') q.set('cs', ov.pointMode.csg)
+      if (ov.pointMode.wu !== 'formation') q.set('ws', ov.pointMode.wu)
+      if (ov.pointMode.reg !== 'category') q.set('rs', ov.pointMode.reg)
+      if (ov.showPlanned) q.set('pl', '1')
+      if (!ov.regAffectedOnly) q.set('ab', '1')
+      if (ov.sizeByVolume) q.set('sv', '1')
+      if (ov.columns.regByDrilled) q.set('rd', '1')
+    }
+    if (this.surface) q.set('sf', '1')
     history.replaceState(null, '', `#${q.toString()}`)
   }
   _applyUrlState() {
@@ -611,7 +800,21 @@ class App {
         if (q.get('s')) { const [mode, az, off, w] = q.get('s').split(','); this.section.azimuth = Number(az); this.section.offset = Number(off); this.section.width = Number(w); this._setCut(mode, false) }
         if (q.get('c')) { const v = q.get('c').split(',').map(Number); this.viewer.controls.setLookAt(v[0], v[1], v[2], v[3], v[4], v[5], false); this._urlHadCamera = true }
         if (q.get('p')) { const [x, y] = q.get('p').split(',').map(Number); setTimeout(() => this.probe.probeXY(x, y), 50) }
-        if (q.get('o') && this.overlays) { const on = {}; for (const k of q.get('o').split('.')) on[k] = true; this.overlays.setMany(on); $$('#overlay-ctls [data-ov]').forEach(cb => { cb.checked = !!this.overlays.visible[cb.dataset.ov] }) }
+        if (q.get('sf') === '1') this.setSurface(true)
+        if (this.overlays) {
+          const ov = this.overlays, list = (key) => (q.get(key) || '').split('.').filter(k => k in ov.visible)
+          const on = {}; for (const k of list('o')) on[k] = true; if (on.mines) on.mineLabels = true; ov.setMany(on)
+          for (const k of list('off')) ov.set(k, false)
+          for (const k of list('d3')) if (POINT_KEYS.includes(k)) ov.set3D(k, true)
+          if (q.get('wr')) ov.setWellSize(Math.min(400, Math.max(40, Number(q.get('wr')) || 120)))
+          if (q.get('cs')) this.setPointStyle('csg', q.get('cs')); if (q.get('ws')) this.setPointStyle('wu', q.get('ws')); if (q.get('rs')) this.setPointStyle('reg', q.get('rs'))
+          if (q.get('pl') === '1') ov.setShowPlanned(true)
+          if (q.get('ab') === '1') ov.setRegFilter(false)
+          if (q.get('sv') === '1') ov.setSizeByVolume(true)
+          if (q.get('rd') === '1') ov.setRegByDrilled(true)
+          if (q.get('yr')) { const y = Number(q.get('yr')); if (y >= 1995 && y <= 2060) this.setYear(y) }
+          this.dataPanel.sync()
+        }
       }
     } catch (e) { console.warn('bad url state', e) }
     this._applying = false

@@ -61,6 +61,8 @@ export class LayerPanel {
 
   renderLegend() {
     const el = this.legendEl
+    // the Data tab's colour keys take the box over while a categorical OGIA layer is on in Explore
+    if (this.legendOverride && this.legendOverride()) return
     if (this.mode === MODE.LAYER) {
       const pal = this.model.palette
       let key = ''
