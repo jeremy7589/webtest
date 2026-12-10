@@ -25,7 +25,7 @@ export class ContextLayer extends THREE.EventDispatcher {
     const ro = new ResizeObserver(() => this.labels.setSize(viewer.container.clientWidth, viewer.container.clientHeight)); ro.observe(viewer.container)
     this.labels.setSize(viewer.container.clientWidth, viewer.container.clientHeight)
     this.terrain = null; this.textures = {}; this.townObjs = []; this.gridLines = null
-    this.visibleTerrain = true; this.visibleTowns = true; this.visibleGrid = true
+    this.visibleTerrain = true; this.visibleTowns = true; this.visibleGrid = false; this.useBuiltinTowns = false
   }
 
   async load() {
@@ -34,7 +34,9 @@ export class ContextLayer extends THREE.EventDispatcher {
     this._buildTerrain(dem)
     await this.setBasemap('relief')
     this._buildGrid(dem)
-    this._buildTowns(dem)
+    this.setGridVisible(this.visibleGrid)
+    // towns now come from OGIA's own layer (see scene/overlays.js); the built-in list is a fallback
+    if (this.useBuiltinTowns) this._buildTowns(dem)
     this.viewer.requestRender()
   }
 
