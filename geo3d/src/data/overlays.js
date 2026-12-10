@@ -1,10 +1,21 @@
 // Loader for the OGIA overlay snapshots packed by scripts/pack_overlays.py and pack_borets.py.
-// overlays.json: polygons, lines, towns, chart aggregates, lookups (scene km relative to the model centre)
+// overlays.json: polygons, lines, towns, chart aggregates, lookups (scene km relative to the model centre); pack v3
+//   adds `contours` (24 IAA and LAA impact area outlines by formation: { formation, code, full, cat, color, lines }, each
+//   line a flat [x, y, x, y, ...] array in scene km), agg.regCountsByCat, agg.regPresets and the lookups regCats,
+//   reviewComments, secondaryFormations, aquiferComments, rules, contourOrder, contourColors
 // points.bin.gz: CSG wells, water-use bores and the bore register as typed arrays (pack version 2 adds the
 //   production interval, installed depth, names, timeline start year and target layer of the wells, per year
-//   water use 1995..2024 and the geological model layer of every water bore)
+//   water use 1995..2024 and the geological model layer of every water bore; version 3 adds the register's trigger
+//   dates, assessment flags, review and aquifer comments, secondary formations and assessment rule)
 // borets.bin.gz: predicted drawdown (P5/P50/P95) per affected bore, annual step-hold
 import { fetchWithProgress, parseGeo3 } from './geo3.js'
+
+/** Decode a packed year x 12 + month date: null for none (0), { year, month, far } with far = true for the 65535 "beyond 2998" code. */
+export function ymDate(v) {
+  if (!v) return null
+  if (v === 65535) return { year: Infinity, month: 0, far: true }
+  return { year: Math.floor(v / 12), month: v % 12 || 12, far: false }
+}
 
 /** Decode a newline joined UTF-8 string array lazily: the split happens once, on the first lookup. */
 function lazyStrings(entry) {
@@ -47,9 +58,15 @@ export async function loadOverlays(base, onProgress) {
       x: A('reg_x'), y: A('reg_y'), rn: A('reg_rn'), cat: A('reg_cat'), impact: A('reg_impact'), mga: A('reg_mga'), purpose: A('reg_purpose'), status: A('reg_status'), form: A('reg_form'), conf: A('reg_conf'), u21: A('reg_u21'), iaa: A('reg_iaa'), laa: A('reg_laa'), drilled: A('reg_drilled'),
       // v2: geological model layer k of the dominant formation (255 unknown) and sub interval code
       k: A('reg_k'), sub: A('reg_sub'),
+      // v3: trigger dates as year x 12 + month (0 none, 65535 beyond 2998; see ymDate), assessment flags (1 = yes),
+      // dictionary coded texts (0 = none) into lookups.reviewComments, secondaryFormations, aquiferComments and rules
+      iaaDate: A('reg_iaa_date'), laaDate: A('reg_laa_date'), baseline: A('reg_baseline'), boreAssess: A('reg_boreassess'),
+      review: A('reg_review'), secondary: A('reg_secondary'), comment: A('reg_comment'), rule: A('reg_rule'),
     },
   }
-  return { ...ovRes, points }
+  // a v2 pack has no contours or v3 lookups: the UI tests for them, so give them empty shapes
+  const lookups = { regCats: ovRes.lookups ? ovRes.lookups.cat : [], reviewComments: [''], secondaryFormations: [''], aquiferComments: [''], rules: ['None'], contourOrder: [], contourColors: {}, ...(ovRes.lookups || {}) }
+  return { ...ovRes, lookups, contours: ovRes.contours || [], points }
 }
 
 export async function loadBoreSeries(base) {

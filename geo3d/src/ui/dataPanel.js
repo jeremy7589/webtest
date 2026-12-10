@@ -95,7 +95,7 @@ export class DataPanel {
     const el = this.root.querySelector('#data-model-hint'); if (!el) return
     const app = this.app, ov = this.overlays
     let visibleLayers = 0; for (const L of app.model.layers.values()) if (L.visible && L.opacity > 0.5) visibleLayers++
-    el.hidden = !(ov && ov.any3D() && !app.surface && !app.xray && !app.ghost && visibleLayers >= 3)
+    el.hidden = !(ov && ov.any3D() && !app.surface && app.modelState === 'solid' && visibleLayers >= 3)
   }
 
   // --- legend ------------------------------------------------------------------
