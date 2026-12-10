@@ -41,6 +41,7 @@ class App {
     this.borePanel = new BorePanel($('#bore-panel'), this)
     const q = new URLSearchParams(location.hash.slice(1))
     this.kiosk = q.get('kiosk') === '1'
+    if (this.kiosk) document.documentElement.dataset.profile = 'kiosk'
     this.story = new StoryEngine({ app: this, root: $('#story'), chapters: CHAPTERS, autoAdvance: this.kiosk, kiosk: this.kiosk })
     this.story.addEventListener('chapter', () => this._syncUrlSoon())
     this.mode = MODE.LAYER; this.contourIdx = 0; this.fenceDrawing = false; this.ghost = false; this.appMode = 'story'
@@ -241,8 +242,9 @@ class App {
 
   // ---------------------------------------------------------------- camera
   /** Generic camera: look at (x,y,z world km) from distance along azimuth (deg clockwise from north) and elevation (deg). */
-  cameraTo({ x = 0, y = 0, z = 0, place, dist = 300, az = 160, el = 35, transition = true }) {
+  cameraTo({ x = 0, y = 0, z = 0, dz = 0, place, dist = 300, az = 160, el = 35, transition = true }) {
     if (place) { const [lon, lat] = PLACES[place]; const [mx, my] = toMga(lon, lat); x = (mx - this.model.cx) / 1000; y = (my - this.model.cy) / 1000; if (this.overlays) z = this.overlays.groundKm(x, y) * this.model.exag }
+    z += dz
     const a = az * Math.PI / 180, e = el * Math.PI / 180
     const px = x + Math.sin(a) * Math.cos(e) * dist, py = y + Math.cos(a) * Math.cos(e) * dist, pz = z + Math.sin(e) * dist
     return this.viewer.controls.setLookAt(px, py, pz, x, y, z, transition)
@@ -259,16 +261,18 @@ class App {
       case 'top': return look(c.x, c.y - 0.001, s.y * 1.25)
       case 'explode': {
         const wb = this.model.worldBox(); const wc = wb.getCenter(new THREE.Vector3()), ws = wb.getSize(new THREE.Vector3())
-        const d = Math.max(ws.x, ws.y, ws.z * 1.35) * 1.55
-        return look(wc.x + d * 0.5, wc.y - d * 0.9, wc.z + d * 0.22, wc.x, wc.y, wc.z)
+        const d = Math.max(ws.x, ws.y, ws.z * 1.35) * 2.0
+        return look(wc.x + d * 0.55, wc.y - d * 0.95, wc.z + d * 0.22, wc.x, wc.y, wc.z - ws.z * 0.04)
       }
       case 'coal': {
         const wb = this.model.worldBox(); const wc = wb.getCenter(new THREE.Vector3()), ws = wb.getSize(new THREE.Vector3())
-        const d = Math.max(ws.x, ws.y, ws.z) * 1.4
-        return look(wc.x + d * 0.75, wc.y - d * 0.7, wc.z + d * 0.45, wc.x, wc.y, wc.z)
+        const d = Math.max(ws.x, ws.y, ws.z) * 1.55
+        return look(wc.x + d * 0.75, wc.y - d * 0.72, wc.z + d * 0.5, wc.x, wc.y, wc.z)
       }
       case 'gasfields': return this.cameraTo({ place: 'miles', dist: 330, az: 150, el: 48, transition })
-      case 'pressure': return this.cameraTo({ place: 'chinchilla', dist: 260, az: 178, el: 22, transition })
+      case 'pressure': return this.cameraTo({ place: 'chinchilla', dist: 185, az: 202, el: 11, dz: -12, transition })
+      case 'condamine-cut': return this.cameraTo({ place: 'cecilplains', dist: 95, az: 188, el: 16, dz: -9, transition })
+      case 'subsidence': return this.cameraTo({ place: 'cecilplains', dist: 150, az: 215, el: 30, transition })
       case 'condamine': return this.cameraTo({ place: 'dalby', dist: 190, az: 150, el: 40, transition })
       case 'condamine-low': return this.cameraTo({ place: 'cecilplains', dist: 120, az: 200, el: 24, transition })
       case 'trough': { const [x, y] = [771000, 7120500]; const tx = (x - this.model.cx) / 1000, ty = (y - this.model.cy) / 1000; return look(tx + 120, ty - 260, 150, tx, ty, -3 * this.model.exag) }

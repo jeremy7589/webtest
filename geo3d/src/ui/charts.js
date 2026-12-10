@@ -2,6 +2,8 @@
 const NS = 'http://www.w3.org/2000/svg'
 const el = (tag, attrs = {}, parent) => { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); if (parent) parent.appendChild(e); return e }
 const fmtK = (v) => v >= 1e6 ? (v / 1e6).toFixed(1) + ' M' : v >= 1000 ? Math.round(v / 1000).toLocaleString() + ' k' : String(Math.round(v))
+export const fmtGL = (ml) => ml >= 1e5 ? Math.round(ml / 1000).toLocaleString('en-AU') + ' GL' : ml >= 1e3 ? (ml / 1000).toFixed(1) + ' GL' : Math.round(ml) + ' ML'
+export const fmtPct = (v) => (v >= 10 ? Math.round(v) : v.toFixed(1)) + '%'
 const nice = (max) => { const p = Math.pow(10, Math.floor(Math.log10(max || 1))); const m = max / p; const s = m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10; return s * p }
 
 /** Stacked area (or bars) by year. series: [{name, color, values}], years: [] */
@@ -29,25 +31,29 @@ export function stackedAreaChart({ years, series, width = 420, height = 170, uni
       for (let i = 0; i < n; i++) base[i] += s.values[i] || 0
     }
   }
-  if (markYear !== null) { const i = years.indexOf(markYear); if (i >= 0) { el('line', { x1: x(i), x2: x(i), y1: mt, y2: mt + H, class: 'marker' }, svg); el('text', { x: x(i) + 4, y: mt + 10, class: 'tick strong' }, svg).textContent = markYear } }
+  if (markYear !== null) { const i = years.indexOf(markYear); if (i >= 0) { const right = i > n * 0.7; el('line', { x1: x(i), x2: x(i), y1: mt, y2: mt + H, class: 'marker' }, svg); el('text', { x: x(i) + (right ? -4 : 4), y: mt + 10, class: 'tick strong', 'text-anchor': right ? 'end' : 'start' }, svg).textContent = markYear } }
   if (unit) el('text', { x: ml, y: 11, class: 'unit' }, svg).textContent = unit
-  // legend
+  // key (direct, right-aligned; mono font so 6.3 px per character is a safe width estimate)
   let lx = width - mr
-  for (const s of [...series].reverse()) { const t = el('text', { x: lx, y: 11, class: 'legend', 'text-anchor': 'end' }, svg); t.textContent = s.name; lx -= t.getComputedTextLength ? 0 : 0; lx -= s.name.length * 6.2 + 22; el('rect', { x: lx + 4, y: 3, width: 10, height: 10, rx: 2, fill: s.color }, svg) }
+  for (const s of [...series].reverse()) { el('text', { x: lx, y: 11, class: 'key', 'text-anchor': 'end' }, svg).textContent = s.name; lx -= s.name.length * 6.3 + 8; el('rect', { x: lx - 10, y: 3, width: 10, height: 10, rx: 2, fill: s.color }, svg); lx -= 18 }
   return svg
 }
 
 /** Horizontal bars: items [{label, value, color}] */
-export function barChart({ items, width = 420, unit = '', maxValue = null, format = fmtK }) {
-  const rowH = 22, height = items.length * rowH + 8
-  const svg = el('svg', { viewBox: `0 0 ${width} ${height}`, class: 'chart' })
+export function barChart({ items, width = 420, unit = '', maxValue = null, format = fmtK, labelWidth = 132 }) {
+  const rowH = 22, head = unit ? 16 : 0, height = items.length * rowH + 8 + head
+  const svg = el('svg', { viewBox: `0 0 ${width} ${height}`, class: 'chart', role: 'img', 'aria-label': unit || 'bar chart' })
   const top = maxValue || Math.max(...items.map(i => i.value)) || 1
-  const ml = 132, W = width - ml - 60
+  const ml = labelWidth, mr = 8, W = width - ml - mr
+  if (unit) el('text', { x: ml, y: 11, class: 'unit' }, svg).textContent = unit
   items.forEach((it, i) => {
-    const yy = 4 + i * rowH
+    const yy = 4 + head + i * rowH, bw = Math.max(1, W * it.value / top), txt = format(it.value)
     el('text', { x: ml - 8, y: yy + 14, class: 'label', 'text-anchor': 'end' }, svg).textContent = it.label
-    el('rect', { x: ml, y: yy + 4, width: Math.max(1, W * it.value / top), height: 13, rx: 3, fill: it.color || '#4cc9f0' }, svg)
-    el('text', { x: ml + Math.max(1, W * it.value / top) + 6, y: yy + 14, class: 'value' }, svg).textContent = format(it.value) + (unit ? ' ' + unit : '')
+    el('rect', { x: ml, y: yy + 4, width: bw, height: 13, rx: 3, fill: it.color || '#4cc9f0' }, svg)
+    // value inside the bar when it fits, otherwise just after it (never past the right edge)
+    const tw = txt.length * 6.3 + 10
+    if (bw > tw + 6) el('text', { x: ml + bw - 6, y: yy + 14, class: 'value in', 'text-anchor': 'end' }, svg).textContent = txt
+    else el('text', { x: Math.min(ml + bw + 6, width - mr - tw), y: yy + 14, class: 'value' }, svg).textContent = txt
   })
   return svg
 }
@@ -60,7 +66,8 @@ export function drawdownChart({ series, width = 420, height = 190, trigger = 5, 
   const vals = [...series.p95, ...series.p50].filter(v => v !== null)
   const top = nice(Math.max(trigger * 1.3, ...vals) * 1.05)
   const x = (i) => ml + i / (n - 1) * W, y = (v) => mt + v / top * H   // drawdown grows downward
-  for (let g = 0; g <= 4; g++) { const v = top * g / 4; el('line', { x1: ml, x2: ml + W, y1: y(v), y2: y(v), class: 'grid' }, svg); el('text', { x: ml - 6, y: y(v) + 3, class: 'tick', 'text-anchor': 'end' }, svg).textContent = Math.round(v) + ' m' }
+  const gN = (top / 4) % 1 === 0 ? 4 : 5   // round tick values (50 m → 10, 20, 30…)
+  for (let g = 0; g <= gN; g++) { const v = top * g / gN; el('line', { x1: ml, x2: ml + W, y1: y(v), y2: y(v), class: 'grid' }, svg); el('text', { x: ml - 6, y: y(v) + 3, class: 'tick', 'text-anchor': 'end' }, svg).textContent = Math.round(v) + ' m' }
   yrs.forEach((yr, i) => { if (yr % 20 === 0) el('text', { x: x(i), y: height - 6, class: 'tick', 'text-anchor': 'middle' }, svg).textContent = yr })
   // band p5..p95
   let d = '', first = true
