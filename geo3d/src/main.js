@@ -20,6 +20,7 @@ import { loadOverlays, loadBoreSeries } from './data/overlays.js'
 import { FORMATIONS, byK } from './data/formations.js'
 import { rampTexture } from './scene/material.js'
 import { GroundDraw } from './scene/draw.js'
+import { LidarLayer } from './scene/lidar.js'
 import { toast } from './ui/util.js'
 import { setTowns } from './ui/geocode.js'
 
@@ -59,7 +60,7 @@ class App {
     // model state (D11): 'solid' | 'ghost' | 'off'; the layers that were on before Off, so Solid brings them back
     this.modelState = 'solid'; this._visBeforeOff = null
     this.state = { exag: 12, explode: 0 }
-    this.overlays = null; this.data = null; this.boreSeries = null
+    this.overlays = null; this.data = null; this.boreSeries = null; this.lidar = null
     this.surface = false
     this.probe.pickGround = (ray) => this._footprintHit(ray)
     // one draw-on-the-ground tool: the fence now, the LiDAR transect and the statistics area in later stages
@@ -93,6 +94,9 @@ class App {
       setTowns(this.data.towns.map(t => { const [lon, lat] = toLonLat(t.x * 1000 + this.model.cx, t.y * 1000 + this.model.cy); return { name: t.name, lon, lat } }))
       loadBoreSeries(DATA_BASE).then(s => { this.boreSeries = s }).catch(e => console.warn('bore series failed', e))
     } catch (e) { console.error('overlays failed', e); status.textContent = 'OGIA layers unavailable, continuing with the model' }
+    // LiDAR (D10): the drape, live patches and samplers; its products load on first use through app.lidar.ready()
+    this.lidar = new LidarLayer({ model: this.model, viewer: this.viewer, context: this.context, overlays: this.overlays, dataBase: DATA_BASE, maxTexture: isMobile ? 2048 : 4096, lruMax: isMobile ? 300 : 600 })
+    this.lidar.addEventListener('lidar-offline', () => toast('LiDAR tiles are not reachable right now. Sampling shows no data until the connection returns.'))
     bar.style.width = '100%'; status.textContent = 'Ready'
     const urlMode = this._applyUrlState()
     this._intro(urlMode)
@@ -274,6 +278,8 @@ class App {
     }
     // surfaceOpacity (0.15..1) is explicit in a chapter; otherwise the surface goes translucent over columns or a ghost model
     this.setSurfaceOpacity(st.surfaceOpacity ?? ((this.overlays && this.overlays.any3D()) || ms === 'ghost' ? 0.5 : 1))
+    // lidar (D10.4): { drape: 'off' | 'hillshade' | 'change' | 'both', opacity, pair, footprints, qaqc }; absent clears the LiDAR scene
+    if (this.lidar) this.lidar.applyChapterState(st.lidar || null)
     this._updateTimeline()
     this._applying = false
     // camera
@@ -344,6 +350,7 @@ class App {
     this.section.setMode('off'); $$('#cut-seg button').forEach(b => b.classList.toggle('active', b.dataset.cut === 'off')); this._cutControls('off')
     this.probe.clear(); this.setProbe(false); this.setModelState('solid')
     this.setSurface(false)
+    if (this.lidar) this.lidar.reset()
     if (this.overlays) {
       const ov = this.overlays
       ov.setMany({ cma: true, towns: true, tenures: false, mines: false, mineLabels: false, basins: false, rivers: false, highways: false, csg: false, wu: false, reg: false })
@@ -695,12 +702,14 @@ class App {
   }
   _rayToModel(clientX, clientY) {
     const ray = this._ray(clientX, clientY)
-    const hit = this.model.pick(ray), fp = this._footprintHit(ray)
-    if (hit && (!fp || hit.distance <= fp.distance)) return hit.point
-    if (fp) return fp.point
+    const hit = this.model.pick(ray), fp = this._footprintHit(ray), lp = this._lidarHit(ray)
+    const best = [hit, fp, lp].filter(Boolean).sort((a, b) => a.distance - b.distance)[0]
+    if (best) return best.point
     const p = new THREE.Vector3(); if (ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), p)) return p
     return null
   }
+  /** Nearest LiDAR patch or QA/QC cell under the ray (scene/lidar.js), or null. */
+  _lidarHit(ray) { return this.lidar ? this.lidar.pick(ray) : null }
   /** Nearest unclipped hit on the surface footprint (surface mode), or null. */
   _footprintHit(ray) {
     const fp = this.context.footprint; if (!fp || !fp.visible) return null
@@ -713,7 +722,8 @@ class App {
   /** What the ray lands on: { point, kind: 'model' | 'footprint' | 'terrain', k } or null (the model layers, the surface footprint, the terrain outside). */
   _groundHit(ray) {
     // a ghost model under the ground surface is context, not a subject: hover and clicks go to the surface and its data
-    const hit = this.modelState === 'ghost' && this.surface ? null : this.model.pick(ray), fp = this._footprintHit(ray)
+    const hit = this.modelState === 'ghost' && this.surface ? null : this.model.pick(ray), fp = this._footprintHit(ray), lp = this._lidarHit(ray)
+    if (lp && (!hit || lp.distance <= hit.distance) && (!fp || lp.distance <= fp.distance)) return { point: lp.point, kind: lp.kind === 'qaqc' ? 'qaqc' : 'lidar', lidar: lp }
     if (hit && (!fp || hit.distance <= fp.distance)) return { point: hit.point, kind: 'model', k: hit.k }
     if (fp) return { point: fp.point, kind: 'footprint' }
     if (this.context.terrain) { const t = ray.intersectObject(this.context.terrain, false)[0]; if (t) return { point: t.point, kind: 'terrain' } }

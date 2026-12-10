@@ -15,7 +15,7 @@ export function toLonLat(x, y) { return proj4(MGA55, 'EPSG:4326', [x, y]) }
 // basemap image extent (metres, MGA55) as exported by scripts (matches context DEM extent)
 const BM = { x0: 431000, y0: 6675500, x1: 1131000, y1: 7565500 }
 // the footprint floats a little above the model's land surface so both can be on together without z fighting
-const FOOTPRINT_LIFT_M = 15
+export const FOOTPRINT_LIFT_M = 15
 
 export class ContextLayer extends THREE.EventDispatcher {
   constructor(model, viewer, dataBase) {
