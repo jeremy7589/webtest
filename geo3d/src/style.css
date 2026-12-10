@@ -220,7 +220,9 @@ kbd { font-family: var(--mono); font-size: 11px; background: rgba(255,255,255,0.
 .mode-switch button { padding: 0 14px; font-size: 13px; font-weight: 600; }
 .mode-switch button[aria-pressed="true"] { background: rgba(255,209,102,0.18); color: #ffe6a8; }
 body.mode-story .panel, body.mode-story .panel-open, body.mode-story .legend { display: none; }
-body.mode-story .hud { bottom: calc(96px + var(--safe-bottom)); }
+body.mode-story .hud { left: auto; right: 16px; bottom: calc(16px + var(--safe-bottom)); flex-direction: row-reverse; }
+body.mode-story .scalebar, body.mode-story .hud-stack { align-items: flex-end; }
+body.mode-story .readout { text-align: right; }
 .story { position: absolute; inset: 0; pointer-events: none; z-index: 7; }
 .story[hidden] { display: none; }
 .story-card { pointer-events: auto; position: absolute; left: 24px; bottom: calc(92px + var(--safe-bottom)); width: min(520px, calc(100% - 48px)); max-height: calc(100% - 200px); overflow: auto; background: var(--glass-strong); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); border: 1px solid var(--line-strong); border-radius: 18px; padding: 22px 24px 18px; box-shadow: var(--shadow); opacity: 0; transform: translateY(14px); scrollbar-width: thin; }
