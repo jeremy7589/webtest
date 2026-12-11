@@ -24,6 +24,7 @@ import { LidarLayer } from './scene/lidar.js'
 import { LidarPanel } from './ui/lidarPanel.js'
 import { toast } from './ui/util.js'
 import { setTowns } from './ui/geocode.js'
+import { BoreSearch } from './ui/boreSearch.js'
 
 const $ = (s) => document.querySelector(s)
 const $$ = (s) => [...document.querySelectorAll(s)]
@@ -49,6 +50,8 @@ class App {
     this.panel = new LayerPanel({ listEl: $('#layer-list'), legendEl: $('#legend'), model: this.model, viewer: this.viewer, onFly: (k) => this.flyToLayer(k) })
     this.borePanel = new BorePanel($('#bore-panel'), this)
     this.dataPanel = new DataPanel({ root: $('[data-pane="data"]'), legendEl: $('#legend'), app: this, layerPanel: this.panel })
+    // the bore search card, the register categories and the impact areas (D13); init() once the data is in
+    try { this.boreSearch = new BoreSearch({ app: this }) } catch (e) { console.error('bore search failed', e); this.boreSearch = null }
     this.timeline = null
     // how a point set is drawn when its row is turned on by hand: the CSG wells as columns, the 30,000 bore sets flat
     this.pref3D = { csg: true, wu: false, reg: false }
@@ -93,6 +96,7 @@ class App {
       this.dataPanel.sync()
       // the packed OGIA towns answer the place search first (ui/geocode.js)
       setTowns(this.data.towns.map(t => { const [lon, lat] = toLonLat(t.x * 1000 + this.model.cx, t.y * 1000 + this.model.cy); return { name: t.name, lon, lat } }))
+      if (this.boreSearch) { try { this.boreSearch.init() } catch (e) { console.error('bore search init failed', e) } }
       loadBoreSeries(DATA_BASE).then(s => { this.boreSeries = s }).catch(e => console.warn('bore series failed', e))
     } catch (e) { console.error('overlays failed', e); status.textContent = 'OGIA layers unavailable, continuing with the model' }
     // LiDAR (D10): the drape, live patches and samplers; its products load on first use through app.lidar.ready()
@@ -136,6 +140,11 @@ class App {
         // a bare bore link shows the ground with the bore on it (model off, surface on, as in the bores chapter) unless the address sets the view
         if (!urlMode.hadView) this.setModelState('off')
         this._rnFromUrl = urlMode.rn; if (!this.selectRN(urlMode.rn)) this._toast(`No bore with RN ${urlMode.rn} in the register or the water use set`)
+      }
+      else if (urlMode.near && this.boreSearch) {
+        // a shared nearby search (near=lat,lng,km): the list and the ring, framed from above unless the address sets the camera
+        const n = urlMode.near; if (!urlMode.hadView) this.setModelState('off')
+        this.boreSearch.nearby({ lon: n.lon, lat: n.lat, label: `${n.lat.toFixed(5)}, ${n.lon.toFixed(5)}`, kind: 'place' }, n.km, { camera: !this._urlHadCamera })
       }
       else if (!this._urlHadCamera) this.preset('overview')
       return
@@ -208,7 +217,9 @@ class App {
       else if (id === 'cut-plane') el = $('#cut-plane-ctls')
       else if (id === 'probe-on') { const t = $('#tg-probe'); el = t && t.closest('label') }
       else if (['boundaries', 'industry', 'wells', 'display'].includes(id)) el = $(`.dgroup[data-group="${id}"]`)
-      else el = $(`.ditem[data-key="${id}"]`)   // 'drape' is the LiDAR tab's drape control; 'rn-search' and 'wu-mode' arrive with later stages
+      else if (id === 'rn-search') el = $('#bore-search')
+      else if (id === 'categories') el = $('#bs-cats')
+      else el = $(`.ditem[data-key="${id}"]`)   // 'drape' is the LiDAR tab's drape control; 'wu-mode' arrives with a later stage
       if (!el) continue
       if (el.classList.contains('ditem') && el.classList.contains('on')) { el.classList.add('expanded'); const b = el.querySelector('.dchev'); if (b) b.setAttribute('aria-expanded', 'true') }
       els.push(el)
@@ -246,6 +257,7 @@ class App {
     if (this._cancelAnim) { this._cancelAnim(); this._cancelAnim = null }
     this.hud.setReadout('')
     this.borePanel.hide(); this.probe.clear(); if (this.probe.enabled) this.setProbe(false)
+    if (this.boreSearch) this.boreSearch.reset()   // nearby ring, staff preset and the formation filter go; the categories follow the chapter
     // layers
     if (st.layers === 'all') this.model.setAllVisible(true)
     else if (st.layers === 'none') this.model.setAllVisible(false)
@@ -379,9 +391,10 @@ class App {
     this.setSurface(false)
     if (this.lidar) this.lidar.reset()
     if (this.lidarPanel) this.lidarPanel.reset()
+    if (this.boreSearch) this.boreSearch.reset()
     if (this.overlays) {
       const ov = this.overlays
-      ov.setMany({ cma: true, towns: true, tenures: false, mines: false, mineLabels: false, basins: false, rivers: false, highways: false, csg: false, wu: false, reg: false })
+      ov.setMany({ cma: true, towns: true, tenures: false, mines: false, mineLabels: false, basins: false, rivers: false, highways: false, csg: false, wu: false, reg: false, contours: false })
       for (const k of POINT_KEYS) { ov.set3D(k, false); ov.setPointOpacity(k, 1) }
       ov.setShowPlanned(false); ov.setWellSize(120); ov.setSizeByVolume(false); ov.setRegFilter(true); ov.setRegByDrilled(false)
       this.setPointStyle('csg', 'operator'); this.setPointStyle('wu', 'formation'); this.setPointStyle('reg', 'category')
@@ -505,7 +518,7 @@ class App {
    * Fly to a bore by its registered number: the register first, then the water use set. Turns the set on (and relaxes
    * the Affected only filter when the bore is not listed), selects it and opens its card. True when found.
    */
-  selectRN(rn) {
+  selectRN(rn, { from = 'link' } = {}) {
     if (!this.overlays || !this.data) return false
     const n = Number(String(rn).trim()); if (!Number.isFinite(n)) return false
     let key = 'reg', i = this._rnIndex('reg').get(n)
@@ -513,12 +526,40 @@ class App {
     if (i === undefined) return false
     const ov = this.overlays, P = this.data.points[key]
     if (this.appMode !== 'explore') this.enterExplore(false, { profile: 'none' })
-    if (key === 'reg' && ov.regAffectedOnly && P.cat[i] === 0) this.setRegFilter(false)
     if (!ov.visible[key]) this.setOverlay(key, true)
     const x = P.x[i], y = P.y[i]
-    this.cameraTo({ x, y, z: this._groundZ(x, y), dist: 12, el: 45 })
+    // the selected bore is never hidden by the category filter (the card carries "Hidden by the current map filter" instead)
+    this.cameraClear({ x, y, z: this._groundZ(x, y), dist: 12, el: 45 })
     this._openPoint({ key, index: i })
+    // the water use set is searched second (same RN space): a bore found only there opens its water use record, and the card says so
+    if (key === 'wu' && from !== 'click') this.borePanel.note(`RN ${n} is not in OGIA's Surat CMA bore register, so no UWIR 2025 assessment is shown; this is its water use record.`)
     return true
+  }
+  /** Which bores does the nearby list hold: the bore search module answers (null when none). */
+  get nearby() { return this.boreSearch ? this.boreSearch.near : null }
+  /**
+   * cameraTo with the subject kept clear of the panels: on a desktop the detail card covers the right 400 px (and the
+   * panel the left), so the target shifts until the subject sits in the middle of the free strip; on a phone the detail
+   * sheet covers the lower 60 %, so the target lifts and the subject rises into the top 40 %.
+   */
+  cameraClear(opts) {
+    const W = innerWidth, H = innerHeight, el = opts.el ?? 35, t = Math.tan(THREE.MathUtils.degToRad(this.viewer.camera.fov / 2))
+    let shift = 0, lift = 0
+    if (isMobile) lift = Math.min(0.5, 0.3 * 2 * t / Math.max(0.25, Math.sin(el * Math.PI / 180)))
+    else {
+      const panel = $('#panel'), left = panel && !panel.classList.contains('collapsed') ? panel.getBoundingClientRect().right : 0
+      const right = W - 16 - Math.min(400, W - 32)
+      const fx = ((left + right) / 2 - W / 2) / W
+      shift = Math.max(-0.4, Math.min(0.4, fx * 2 * t * (W / H) / Math.max(0.25, Math.cos(el * Math.PI / 180))))
+    }
+    return this.cameraTo({ ...opts, shift, lift })
+  }
+  /** Frame a scene km extent [x0, y0, x1, y1] expanded by `expand` (the bore tools use 1.25), from the south east. */
+  flyToExtent(b, expand = 1.25, { el = 55, az = 160 } = {}) {
+    const cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2, s = Math.max(4, Math.hypot(b[2] - b[0], b[3] - b[1]) * expand * 0.8)
+    const t = Math.tan(THREE.MathUtils.degToRad(this.viewer.camera.fov / 2)), aspect = this.viewer.container.clientWidth / Math.max(1, this.viewer.container.clientHeight)
+    const dist = Math.max(s / (2 * t * Math.min(aspect, 1.8)), s * Math.sin(el * Math.PI / 180) / (2 * t)) * 1.1
+    return this.cameraClear({ x: cx, y: cy, z: this._groundZ(cx, cy), dist, el, az })
   }
   _rnIndex(key) {
     this._rnMaps = this._rnMaps || {}
@@ -795,7 +836,7 @@ class App {
   _openPoint(hit) {
     this._rnSel = hit.key === 'reg' || hit.key === 'wu' ? this.data.points[hit.key].rn[hit.index] : null
     this.overlays.setSelected(hit.key, hit.index)
-    if (hit.key === 'reg') this.borePanel.showRegister(hit.index)
+    if (hit.key === 'reg') { this.borePanel.showRegister(hit.index); if (this.boreSearch) this.boreSearch.flagHidden(hit.index) }
     else if (hit.key === 'wu') this.borePanel.showWaterUse(hit.index)
     else this.borePanel.showCsg(hit.index)
   }
@@ -909,10 +950,13 @@ class App {
       const presets = ['overview', 'north', 'south', 'top', 'trough', 'condamine']
       if (k === 't') { this.appMode === 'story' ? this.enterExplore() : this.enterStory(); e.preventDefault(); return }
       if (k === '?') { this._help(!$('#help').open); e.preventDefault(); return }
-      // Esc: the hint chip first, then the help, a detail card and a finished fence (the draw tool takes Esc itself while drawing)
+      // "/" finds a bore: the Data tab with the registration number field focused (Explore only)
+      if (k === '/' && this.appMode === 'explore' && this.boreSearch && !e.metaKey && !e.ctrlKey && !e.altKey) { this._showTab('data'); this.boreSearch.focusRN(); e.preventDefault(); return }
+      // Esc: the hint chip first, then the search suggestions and the not found card, the help, a detail card and a finished fence (the draw tool takes Esc itself while drawing)
       if (k === 'escape') {
         e.preventDefault()
         if (!$('#explore-hint').hidden) { this._hideHint(); return }
+        if (this.boreSearch && this.boreSearch.escape()) return
         this._help(false); this.borePanel.hide()
         if (this.section.mode === 'fence') { this.section.clearFence(); this._armFence() }
         return
@@ -1015,7 +1059,7 @@ class App {
     if (this.probe.column) q.set('p', `${this.probe.column.x.toFixed(0)},${this.probe.column.y.toFixed(0)}`)
     if (this.overlays) {
       const ov = this.overlays
-      const on = Object.entries(ov.visible).filter(([k, v]) => v && !['cma', 'towns', 'mineLabels'].includes(k)).map(([k]) => k); if (on.length) q.set('o', on.join('.'))
+      const on = Object.entries(ov.visible).filter(([k, v]) => v && !['cma', 'towns', 'mineLabels', 'contours'].includes(k)).map(([k]) => k); if (on.length) q.set('o', on.join('.'))   // contours travel as ct=
       const off = ['cma', 'towns'].filter(k => !ov.visible[k]); if (off.length) q.set('off', off.join('.'))
       const d3 = POINT_KEYS.filter(k => ov.is3D(k)); if (d3.length) q.set('d3', d3.join('.'))
       if (ov.year !== ALL_YEARS) q.set('yr', ov.year)
@@ -1024,12 +1068,12 @@ class App {
       if (ov.pointMode.wu !== 'formation') q.set('ws', ov.pointMode.wu)
       if (ov.pointMode.reg !== 'category') q.set('rs', ov.pointMode.reg)
       if (ov.showPlanned) q.set('pl', '1')
-      if (!ov.regAffectedOnly) q.set('ab', '1')
       if (ov.sizeByVolume) q.set('sv', '1')
       if (ov.columns.regByDrilled) q.set('rd', '1')
     }
     if (this.surface) q.set('sf', '1')
     if (this.lidarPanel) this.lidarPanel.stateForUrl(q)   // ld, lf, lq, lm
+    if (this.boreSearch) this.boreSearch.stateForUrl(q)   // cat, preset, fm, ct, near
     history.replaceState(null, '', `#${q.toString()}`)
   }
   _applyUrlState() {
@@ -1060,7 +1104,7 @@ class App {
           if (q.get('wr')) ov.setWellSize(Math.min(400, Math.max(40, Number(q.get('wr')) || 120)))
           if (q.get('cs')) this.setPointStyle('csg', q.get('cs')); if (q.get('ws')) this.setPointStyle('wu', q.get('ws')); if (q.get('rs')) this.setPointStyle('reg', q.get('rs'))
           if (q.get('pl') === '1') ov.setShowPlanned(true)
-          if (q.get('ab') === '1') ov.setRegFilter(false)
+          if (this.boreSearch) { const bs = this.boreSearch.applyUrl(q); if (bs.near) result.near = bs.near }   // cat (and the older ab), preset, fm, ct, near
           if (q.get('sv') === '1') ov.setSizeByVolume(true)
           if (q.get('rd') === '1') ov.setRegByDrilled(true)
           if (q.get('yr')) { const y = Number(q.get('yr')); if (y >= 1995 && y <= 2060) this.setYear(y) }

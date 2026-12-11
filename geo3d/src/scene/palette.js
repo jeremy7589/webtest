@@ -5,7 +5,9 @@ import * as THREE from 'three'
 export const HOLDER_COLORS = { 'QGC (Shell)': '#f2b134', 'Santos (GLNG)': '#e4572e', 'Origin Energy (APLNG)': '#4cc9f0', 'Arrow Energy': '#9b5de5', 'Senex Energy': '#52b788', 'ADZ Energy': '#f28482', 'Denison Gas': '#c9ada7', 'OGT': '#a3b18a', 'Bridgeport Energy': '#ffafcc', 'AGL': '#bde0fe', 'Other': '#adb5bd' }
 export const OP_COLORS = ['#e4572e', '#4cc9f0', '#f2b134', '#9b5de5', '#52b788', '#bde0fe', '#c9ada7', '#ffafcc'] // SANTOS, ORIGIN, QGC, ARROW, SENEX, AGL, ARMOUR, BRIDGEPORT
 export const BASIN_COLORS = ['#19b3a6', '#e8a33d', '#8d99ae', '#8d99ae']
-export const CAT_COLORS = ['#7b8794', '#ff4d6d', '#ffb703', '#ff8fa3', '#ffd166'] // not listed, IAA 2025, LAA 2025, IAA previous, LAA previous
+// bore register map categories (lookups.u21, OGIA's UWIR_2021_category) in the palette of OGIA's bore search tool and
+// story map: not predicted to be impacted, net IAA bore (previous UWIR), LAA bore, IAA bore UWIR 2025
+export const CAT_COLORS = ['#FD7F6F', '#7EB0D5', '#B2E061', '#BD7EBE']
 export const PURPOSE_COLORS = ['#74c69d', '#f4a261', '#8d99ae', '#4cc9f0', '#e9c46a', '#adb5bd']
 export const CSG_FORM_COLORS = ['#d6c3a5', '#3b4a6b', '#6c757d', '#2fc3ef', '#b4a3d8', '#7fb069'] // Walloon, Bandanna, Cattle Creek, Precipice, Clematis, Evergreen
 // water use source aquifers in lookups.wuFormations order (model layer colours where a formation maps to one)
@@ -44,5 +46,6 @@ export function wuColourFn(P, mode = 'formation') {
 /** Bore register: category (default) | purpose. */
 export function regColourFn(P, mode = 'category') {
   if (mode === 'purpose') return (i) => colourOf(PURPOSE_COLORS[P.purpose[i]] || '#adb5bd')
-  return (i) => colourOf(CAT_COLORS[P.cat[i]] || '#7b8794')
+  const cat = P.u21 || P.cat
+  return (i) => colourOf(CAT_COLORS[cat[i]] || '#7b8794')
 }
