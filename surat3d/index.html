@@ -10,12 +10,12 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=IBM+Plex+Mono:wght@400;500&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23101827'/%3E%3Cpath d='M4 12c6-4 10 2 16-1s8-2 8 0v5c-6 2-10-3-16 0s-8 3-8 1z' fill='%23f2d335'/%3E%3Cpath d='M4 19c6-3 10 2 16-1s8-2 8 0v4H4z' fill='%232bb5b4'/%3E%3Cpath d='M4 23c6-2 10 2 16-1s8-1 8 1v5H4z' fill='%23d9546b'/%3E%3C/svg%3E" />
-  <script type="module" crossorigin src="./assets/index-rTjim5cL.js"></script>
+  <script type="module" crossorigin src="./assets/index-6xYBmJfl.js"></script>
   <link rel="modulepreload" crossorigin href="./assets/rolldown-runtime-XKyaHtl9.js">
   <link rel="modulepreload" crossorigin href="./assets/bvh-T63Y1C9l.js">
   <link rel="modulepreload" crossorigin href="./assets/three-CVGf2kIl.js">
   <link rel="modulepreload" crossorigin href="./assets/post-BQjK9djr.js">
-  <link rel="stylesheet" crossorigin href="./assets/index-DINjHx6t.css">
+  <link rel="stylesheet" crossorigin href="./assets/index-iNzXs5Dc.css">
 </head>
 <body>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -331,12 +331,19 @@
           <tr><td><kbd>[</kbd> <kbd>]</kbd></td><td>Vertical exaggeration</td></tr>
           <tr><td><kbd>N</kbd> <kbd>I</kbd></td><td>LiDAR tab: new transect, read a point (Esc stops drawing or reading)</td></tr>
           <tr><td><kbd>/</kbd></td><td>Find a bore: the registration number field on the Data tab</td></tr>
+          <tr><td><kbd>?</kbd></td><td>Open or close this help</td></tr>
           <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>Move the section plane, or step the timeline when it has focus</td></tr>
           <tr><td><kbd>Space</kbd></td><td>Play or pause the timeline when it has focus</td></tr>
           <tr><td><kbd>H</kbd></td><td>Hide or show the panel</td></tr>
           <tr><td><kbd>T</kbd></td><td>Story mode, back to the chapter you left (← → to turn pages)</td></tr>
-          <tr><td><kbd>Esc</kbd></td><td>Close the hint, the help or a detail card; clear the fence</td></tr>
+          <tr><td><kbd>Esc</kbd></td><td>Close a glossary popover, the hint, the help, the chart or a detail card; clear the fence</td></tr>
         </table>
+        <h4 class="help-h">Find a bore</h4>
+        <div id="help-steps"></div>
+        <h4 class="help-h">About the data</h4>
+        <div id="help-about" class="help-about"></div>
+        <h4 class="help-h">Glossary</h4>
+        <div id="help-glossary"></div>
         <p class="hint">Data: OGIA (Queensland Government) 2017 Surat CMA geological model, as supplied; OGIA public ArcGIS Online layers (Surat CMA boundary, towns, highways, drainage, basins, petroleum and gas tenure and mining tenure for UWIR 2025, CSG production and plan, water use bore summary, bore register and predicted water levels, snapshot December 2025 to March 2026). Water supply and registered bores are drawn to the aquifer they draw from, as the model places it, not to a surveyed construction depth. Basemap © State of Queensland (Department of Natural Resources and Mines, Manufacturing and Regional and Rural Development), CC BY 4.0. Surrounding terrain: Mapzen/AWS Terrarium tiles (SRTM). Coordinates GDA94 / MGA zone 55, elevations m AHD. Predictions are OGIA model results and may be superseded; check the OGIA Bore Search Tool for the current status of any bore.</p>
         <div class="row gap between"><span class="hint" id="help-stats"></span><button class="chip primary" id="help-close">Close</button></div>
       </div>

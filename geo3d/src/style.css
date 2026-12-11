@@ -932,6 +932,9 @@ details.bc-caveat p { margin: 5px 0 4px; font-size: 11.5px; line-height: 1.45; c
   .bc-glossary { grid-template-columns: 1fr; }
   .bc-glossary dd { margin-bottom: 6px; }
 }
+@media (max-width: 480px) {
+  .bc-tiles { grid-template-columns: 1fr; }
+}
 /* print: the card and its chart alone, on paper */
 @media print {
   @page { margin: 14mm; }
