@@ -36,6 +36,9 @@ const KEY_HYDRO = [
 const KEY_BASIN = [{ color: BASIN_COLORS[0], label: 'Surat Basin well' }, { color: BASIN_COLORS[1], label: 'Bowen Basin well' }]
 const KEY_STOPPED = { color: STOPPED_COLOR, label: 'no longer producing' }
 const KEY_PLANNED = { color: '#cfd8e6', label: 'planned well, faint until it starts', shape: 'hollow' }
+// the water explorer's heat map ramps (D14.2) as key chips: the CSG cyan ramp and the water use blue ramp, opaque ends
+const KEY_HEAT_CSG = { color: 'linear-gradient(90deg, #e0f7fa, #81d4fa, #29b6f6)', label: 'glow: water produced since 1995, brighter where more', shape: 'ramp' }
+const KEY_HEAT_WU = { color: 'linear-gradient(90deg, rgb(179,229,252), rgb(66,165,245), rgb(13,71,161))', label: 'glow: water on record, deeper blue where more', shape: 'ramp' }
 const OPERATOR = { SANTOS: ['Santos', 'Santos (GLNG)'], ORIGIN: ['Origin', 'Origin Energy (APLNG)'], QGC: ['QGC', 'QGC (Shell)'], ARROW: ['Arrow', 'Arrow Energy'], SENEX: ['Senex', 'Senex Energy'] }
 
 /**
@@ -122,27 +125,27 @@ export const CHAPTERS = [
     key: [...KEY_BASIN, KEY_PLANNED, KEY_STOPPED],
     state: S({ model: 'ghost', surface: true, overlays: { cma: true, towns: true, csg: true }, d3: ['csg'], csgStyle: 'basin', year: 1995, showPlanned: false, wellSize: 170 }), camera: { preset: 'wells' }, duration: 34,
     animate: wellsTimelapse,
-    explore: { tab: 'data', focus: ['csg'], timeline: true, hint: 'Drag the timeline to watch the wells arrive. Click a well for its water history.' },
+    explore: { tab: 'data', focus: ['csg', 'wu-mode'], timeline: true, hint: 'Drag the timeline to watch the wells arrive. Click a well for its water history.' },
     source: 'OGIA CSG production and plan layer (UWIR 2025), counts recomputed from the layer; DLGWV release, October 2025',
   },
   {
     id: 'water', kicker: 'Chapter 7', title: 'Water comes with the gas',
-    body: `<p class="lead">Taking the pressure off the coal means lifting water to the surface.</p><p>Extraction peaked in the mid 2010s and has settled near <b>53,000 megalitres a year</b>: about 44,000 from the Surat Basin and 9,000 from the Bowen Basin, roughly 21,000 Olympic pools. Since 1995 the industry has produced about <b>785,000 megalitres</b>.</p><p>Most is treated and reused for irrigation, towns and industry; about 4,500 megalitres a year goes back into the deep Precipice Sandstone. Here each well is as wide as the water it produced in 2024.</p>`,
+    body: `<p class="lead">Taking the pressure off the coal means lifting water to the surface.</p><p>Extraction peaked in the mid 2010s and has settled near <b>53,000 megalitres a year</b>: about 44,000 from the Surat Basin and 9,000 from the Bowen Basin, roughly 21,000 Olympic pools. Since 1995 the industry has produced about <b>785,000 megalitres</b>.</p><p>Most is treated and reused for irrigation, towns and industry; about 4,500 megalitres a year goes back into the deep Precipice Sandstone. Here each well is as wide as the water it produced in 2024, and the blue glow on the ground is the water produced by each field since 1995.</p>`,
     figure: (app) => { const a = app.data.agg.csgVolumeByYear; return stackedAreaChart({ years: a.years.slice(0, -1), series: [{ name: 'Surat Basin', color: BASIN_COLORS[0], values: a.surat.slice(0, -1) }, { name: 'Bowen Basin', color: BASIN_COLORS[1], values: a.bowen.slice(0, -1) }], unit: 'ML of water per year' }) },
     stats: [{ value: 53396, label: 'ML extracted in 2024' }, { value: 785311, label: 'ML since 1995' }],
-    key: [...KEY_BASIN, KEY_STOPPED],
-    state: S({ model: 'off', surface: true, overlays: { cma: true, towns: true, csg: true }, d3: ['csg'], csgStyle: 'basin', year: 2024, sizeByVolume: true, wellSize: 150 }), camera: { preset: 'wells' }, duration: 24,
-    explore: { tab: 'data', focus: ['csg'], timeline: true, hint: 'Wells are sized by the water they produced that year.' },
+    key: [...KEY_BASIN, KEY_STOPPED, KEY_HEAT_CSG],
+    state: S({ model: 'off', surface: true, overlays: { cma: true, towns: true, csg: true }, d3: ['csg'], csgStyle: 'basin', year: 2024, sizeByVolume: true, wellSize: 150, heat: 'csg' }), camera: { preset: 'wells' }, duration: 24,
+    explore: { tab: 'data', focus: ['csg', 'wu-mode'], timeline: true, hint: 'Wells are sized by the water they produced that year, the glow by every field\'s total. Draw Polygon totals an area.' },
     source: 'OGIA CSG production layer, annual volumes summed by basin; reinjection and reuse from UWIR 2025',
   },
   {
     id: 'users', kicker: 'Chapter 8', title: "Everyone else's water",
-    body: `<p class="lead">About 31,000 water supply bores draw on the same ground.</p><p>Most are stock and domestic bores on farms, with town supplies and the high-yield irrigation bores of the Darling Downs. Together they take around <b>58,000 megalitres a year</b>, more than the gas industry.</p><p>By volume the <b>Condamine Alluvium</b> and the <b>Main Range Volcanics</b> near Toowoomba carry the biggest share, then the Hutton and Gubberamunda sandstones. Each bore is drawn to the aquifer it draws from, as the model places it, and widens with the water it pumped in 2024.</p>`,
+    body: `<p class="lead">About 31,000 water supply bores draw on the same ground.</p><p>Most are stock and domestic bores on farms, with town supplies and the high-yield irrigation bores of the Darling Downs. Together they take around <b>58,000 megalitres a year</b>, more than the gas industry.</p><p>By volume the <b>Condamine Alluvium</b> and the <b>Main Range Volcanics</b> near Toowoomba carry the biggest share, then the Hutton and Gubberamunda sandstones. Each bore is drawn to the aquifer it draws from, as the model places it, and widens with the water it pumped in 2024. The deeper blue glow on the ground is the water on record for the bores around it.</p>`,
     figure: (app) => { const m = app.data.agg.wuMLByFormation; const total = Object.values(m).reduce((s, v) => s + v, 0) || 1; const L = app.data.lookups.wuFormations; const items = Object.entries(m).sort((a, b) => b[1] - a[1]).slice(0, 7).map(([k, v]) => ({ label: k.replace(' Formation', ' Fm').replace('Sandstone', 'Sst'), value: v / total * 100, color: WU_FORM_COLORS[L.indexOf(k)] || '#8d99ae' })); return barChart({ items, unit: 'share of all recorded use, by source aquifer', format: fmtPct, maxValue: 100 }) },
     stats: [{ value: 30981, label: 'water supply bores' }, { value: 28039, label: 'pumped in 2024' }],
-    key: keyWuAquifers,
-    state: S({ model: 'ghost', surface: true, overlays: { cma: true, towns: true, wu: true }, d3: ['wu'], wuStyle: 'formation', year: 2024, wellSize: 150 }), camera: { preset: 'users' }, duration: 24,
-    explore: { tab: 'data', focus: ['wu', 'wu-mode', 'rn-search'], timeline: true, hint: 'Water supply bores by aquifer. Search a bore by its RN.' },
+    key: (app) => [...keyWuAquifers(app), KEY_HEAT_WU],
+    state: S({ model: 'ghost', surface: true, overlays: { cma: true, towns: true, wu: true }, d3: ['wu'], wuStyle: 'formation', year: 2024, wellSize: 150, heat: 'wu' }), camera: { preset: 'users' }, duration: 24,
+    explore: { tab: 'data', focus: ['wu', 'wu-mode', 'rn-search'], timeline: true, hint: 'Water supply bores by aquifer, with the glow of their recorded use. Search a bore by its RN.' },
     source: 'OGIA water use bore summary layer (November 2025), shares and the 2024 count from the recorded volumes; annual take from the story map',
   },
   {

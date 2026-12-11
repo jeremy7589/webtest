@@ -26,6 +26,8 @@ import { toast } from './ui/util.js'
 import { setTowns } from './ui/geocode.js'
 import { BoreSearch } from './ui/boreSearch.js'
 import { BoreCard } from './ui/boreCard.js'
+import { AreaStats } from './ui/areaStats.js'
+import { NearLabels } from './scene/nearLabels.js'
 
 const $ = (s) => document.querySelector(s)
 const $$ = (s) => [...document.querySelectorAll(s)]
@@ -67,6 +69,7 @@ class App {
     this.modelState = 'solid'; this._visBeforeOff = null
     this.state = { exag: 12, explode: 0 }
     this.overlays = null; this.data = null; this.boreSeries = null; this.lidar = null; this.lidarPanel = null
+    this.areaStats = null; this.nearLabels = null   // the water explorer's statistics polygon and labels near the camera (D14), built with the overlays
     this.surface = false
     this.probe.pickGround = (ray) => this._footprintHit(ray)
     // one draw-on-the-ground tool: the fence now, the LiDAR transect and the statistics area in later stages
@@ -92,9 +95,12 @@ class App {
     status.textContent = 'Placing wells and bores…'
     try {
       this.data = await loadOverlays(DATA_BASE, (rec, tot) => { bar.style.width = `${(75 + 20 * rec / (tot || 1)).toFixed(1)}%` })
-      this.overlays = new OverlayLayer({ model: this.model, viewer: this.viewer, context: this.context, data: this.data })
+      this.overlays = new OverlayLayer({ model: this.model, viewer: this.viewer, context: this.context, data: this.data, heatWidth: isMobile ? 1024 : 2048 })
       this.context.setTownsVisible(false)
       this.timeline = new Timeline($('#timeline'), { agg: this.data.agg, onYear: (y) => this.setYear(y) })
+      // the water explorer (D14): labels near the camera with the zoom pill, and the draw a polygon statistics
+      try { this.nearLabels = new NearLabels({ overlays: this.overlays, viewer: this.viewer, pill: $('#zoom-pill') }) } catch (e) { console.error('near labels failed', e); this.nearLabels = null }
+      try { this.areaStats = new AreaStats({ app: this, root: $('#area-stats') }) } catch (e) { console.error('area statistics failed', e); this.areaStats = null }
       this.dataPanel.sync()
       // the packed OGIA towns answer the place search first (ui/geocode.js)
       setTowns(this.data.towns.map(t => { const [lon, lat] = toLonLat(t.x * 1000 + this.model.cx, t.y * 1000 + this.model.cy); return { name: t.name, lon, lat } }))
@@ -169,6 +175,7 @@ class App {
     this.borePanel.hide(); if (this.probe.enabled) this.setProbe(false)
     if (this.draw.active) this.draw.stop()
     this._hideHint()
+    if (this.nearLabels) this.nearLabels.setEnabled(false)
     this._updateTimeline()
     this.story.start(i)   // go() re-applies the chapter in full, animation and time lapse included
     this.panel.renderLegend()
@@ -190,6 +197,7 @@ class App {
     this.hud.setReadout('')
     if (!isMobile) this._togglePanel(true)
     this.dataPanel.sync(); this._updateTimeline()
+    if (this.nearLabels) this.nearLabels.setEnabled(true)
     this._applyProfile(profile || (fromStory ? 'chapter' : 'cover'))
     this._syncUrlSoon()
   }
@@ -218,9 +226,10 @@ class App {
       else if (id === 'layers-surat' || id === 'layers-bowen') el = $(`#${id}`)
       else if (id === 'cut-plane') el = $('#cut-plane-ctls')
       else if (id === 'probe-on') { const t = $('#tg-probe'); el = t && t.closest('label') }
-      else if (['boundaries', 'industry', 'wells', 'display'].includes(id)) el = $(`.dgroup[data-group="${id}"]`)
+      else if (['boundaries', 'industry', 'wells', 'area', 'display'].includes(id)) el = $(`.dgroup[data-group="${id}"]`)
       else if (id === 'rn-search') el = $('#bore-search')
       else if (id === 'categories') el = $('#bs-cats')
+      else if (id === 'wu-mode') el = $('#wu-mode')   // the water explorer's mode control (D14.1)
       else el = $(`.ditem[data-key="${id}"]`)   // 'drape' is the LiDAR tab's drape control; 'wu-mode' arrives with a later stage
       if (!el) continue
       if (el.classList.contains('ditem') && el.classList.contains('on')) { el.classList.add('expanded'); const b = el.querySelector('.dchev'); if (b) b.setAttribute('aria-expanded', 'true') }
@@ -260,6 +269,7 @@ class App {
     this.hud.setReadout('')
     this.borePanel.hide(); this.probe.clear(); if (this.probe.enabled) this.setProbe(false)
     if (this.boreSearch) this.boreSearch.reset()   // nearby ring, staff preset and the formation filter go; the categories follow the chapter
+    if (this.areaStats) this.areaStats.reset()     // the statistics polygon is Explore's
     // layers
     if (st.layers === 'all') this.model.setAllVisible(true)
     else if (st.layers === 'none') this.model.setAllVisible(false)
@@ -292,6 +302,10 @@ class App {
       const po = st.pointOpacity || {}
       for (const k of POINT_KEYS) ov.setPointOpacity(k, Number.isFinite(po[k]) ? po[k] : 1)
       this.setYear(st.year ?? st.csgYear ?? ALL_YEARS)
+      // heat: 'csg' | 'wu' | ['csg', 'wu'] glows that set's heat map (D14.2, chapters 7 and 8); absent clears both
+      const heat = st.heat ? [].concat(st.heat) : []
+      for (const k of ['csg', 'wu']) ov.setHeat(k, heat.includes(k))
+      ov.setHeatRadius(st.heatRadius || 2.5)
       this.dataPanel.sync()
     }
     // surfaceOpacity (0.15..1) is explicit in a chapter; otherwise the surface goes translucent over columns or a ghost model
@@ -395,11 +409,13 @@ class App {
     if (this.lidar) this.lidar.reset()
     if (this.lidarPanel) this.lidarPanel.reset()
     if (this.boreSearch) this.boreSearch.reset()
+    if (this.areaStats) this.areaStats.reset()
     if (this.overlays) {
       const ov = this.overlays
       ov.setMany({ cma: true, towns: true, tenures: false, mines: false, mineLabels: false, basins: false, rivers: false, highways: false, csg: false, wu: false, reg: false, contours: false })
       for (const k of POINT_KEYS) { ov.set3D(k, false); ov.setPointOpacity(k, 1) }
       ov.setShowPlanned(false); ov.setWellSize(120); ov.setSizeByVolume(false); ov.setRegFilter(true); ov.setRegByDrilled(false)
+      for (const k of ['csg', 'wu']) ov.setHeat(k, false); ov.setHeatRadius(2.5)
       this.setPointStyle('csg', 'operator'); this.setPointStyle('wu', 'formation'); this.setPointStyle('reg', 'category')
       this.setYear(ALL_YEARS); this.dataPanel.sync()
     }
@@ -491,6 +507,20 @@ class App {
   setShowPlanned(on) { if (!this.overlays) return; this.overlays.setShowPlanned(on); this._afterDataChange() }
   setSizeByVolume(on) { if (!this.overlays) return; this.overlays.setSizeByVolume(on); this._afterDataChange() }
   setRegByDrilled(on) { if (!this.overlays) return; this.overlays.setRegByDrilled(on); this._afterDataChange() }
+  /** The water explorer's heat map of a set (csg | wu) on or off (D14.2). */
+  setHeat(key, on) { if (!this.overlays) return; this.overlays.setHeat(key, on); this._afterDataChange() }
+  /** Heat map kernel radius in km (1, 2.5 or 5). */
+  setHeatRadius(km) { if (!this.overlays) return; this.overlays.setHeatRadius(km); this._afterDataChange() }
+  /** The explorer's one click modes (D14.1): the chosen set on with its heat map, the other set and its heat map off. */
+  setWaterMode(mode) {
+    if (!this.overlays || !['csg', 'wu'].includes(mode)) return
+    const ov = this.overlays, other = mode === 'csg' ? 'wu' : 'csg', was = this._applying
+    this._applying = true
+    ov.setHeat(other, false); this.setOverlay(other, false)
+    this.setOverlay(mode, true); ov.setHeat(mode, true)
+    this._applying = was
+    this._afterDataChange()
+  }
   /** Column radius in metres (40..400). */
   setWellSize(m) { if (!this.overlays) return; this.overlays.setWellSize(m); const v = $('#wellsize-val'); if (v) v.textContent = `${Math.round(m)} m`; this._syncUrlSoon() }
   /** The year shown (1995..2060) or ALL_YEARS: drives sprites and columns, the timeline bar, the legend and the URL. */
@@ -500,6 +530,7 @@ class App {
     const prev = this.overlays.year
     this.overlays.setYear(y)
     if (this.timeline) this.timeline.setYear(y)
+    if (this.nearLabels) this.nearLabels.update(true)   // labels follow the wells of the year shown
     if ((prev === ALL_YEARS) !== (y === ALL_YEARS) && this.appMode === 'explore' && !this._applying) this.panel.renderLegend()
     this._syncUrlSoon()
   }
@@ -507,7 +538,13 @@ class App {
   surfaceOnly() { this.setModelState('off') }
   /** The surface goes translucent while columns hang under it or the model is a ghost, so they read from above; opaque otherwise. */
   _autoSurfaceOpacity() { if (this.surface && !this._applying) this.setSurfaceOpacity((this.overlays && this.overlays.any3D()) || this.modelState === 'ghost' ? 0.5 : 1) }
-  _afterDataChange() { if (this._applying) return; this.dataPanel.sync(); this._updateTimeline(); this._autoSurfaceOpacity(); this._syncUrlSoon() }
+  _afterDataChange() {
+    if (this._applying) return
+    this.dataPanel.sync(); this._updateTimeline(); this._autoSurfaceOpacity()
+    if (this.nearLabels) this.nearLabels.update(true)
+    if (this.areaStats) this.areaStats.onSetsChange()
+    this._syncUrlSoon()
+  }
   /** The timeline bar shows in Explore while the CSG wells or the water supply bores are on. */
   _updateTimeline() {
     if (!this.timeline) return
@@ -1082,6 +1119,7 @@ class App {
       if (ov.showPlanned) q.set('pl', '1')
       if (ov.sizeByVolume) q.set('sv', '1')
       if (ov.columns.regByDrilled) q.set('rd', '1')
+      const hs = ov.heatSets(); if (hs.length) q.set('hm', hs.length === 2 ? 'both' : hs[0]); if (ov.heat.radius !== 2.5) q.set('hr', String(ov.heat.radius))   // the water explorer's heat maps
     }
     if (this.surface) q.set('sf', '1')
     if (this.lidarPanel) this.lidarPanel.stateForUrl(q)   // ld, lf, lq, lm
@@ -1121,6 +1159,8 @@ class App {
           if (this.boreCard) this.boreCard.applyUrl(q)   // cmp, applied once the bore of rn= is open
           if (q.get('sv') === '1') ov.setSizeByVolume(true)
           if (q.get('rd') === '1') ov.setRegByDrilled(true)
+          if (q.get('hr')) ov.setHeatRadius(Number(q.get('hr')))
+          const hm = q.get('hm'); if (hm) for (const k of ['csg', 'wu']) if (hm === 'both' || hm === k) ov.setHeat(k, true)   // hm=csg|wu|both
           if (q.get('yr')) { const y = Number(q.get('yr')); if (y >= 1995 && y <= 2060) this.setYear(y) }
           this.dataPanel.sync()
         }

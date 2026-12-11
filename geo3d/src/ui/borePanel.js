@@ -7,6 +7,7 @@ import { TOOLS } from '../story/chapters.js'
 import { byK } from '../data/formations.js'
 import { OP_COLORS, BASIN_COLORS, CAT_COLORS, HOLDER_COLORS } from '../scene/palette.js'
 import { OPERATOR_NAMES, MINE_STATUS_COLORS, BASIN_FILL_COLORS, CAT_LABELS } from './dataPanel.js'
+import { fmtAU } from './util.js'
 
 const fmt = (v, d = 0) => Number.isFinite(v) ? v.toLocaleString('en-AU', { maximumFractionDigits: d }) : 'not recorded'
 const QLD_BORE = (rn) => `https://resources.information.qld.gov.au/groundwater/reports/borereport?gw_pub_borecard&p_rn=${rn}`
@@ -108,10 +109,11 @@ export class BorePanel {
     this._head(`Water supply bore RN ${rn}`, colour, esc(form))
     const rows = [
       ['Formation', `${esc(form)}${layer ? `<br><small>in the model: ${esc(layer)}</small>` : ''}`],
-      ['Bore status', WU_STATUS[L.wuStatus[P.status[i]]] || 'not recorded'],
+      ['Bore Status', WU_STATUS[L.wuStatus[P.status[i]]] || 'not recorded'],
       ['Years on record', P.y0[i] && P.y1[i] ? `${P.y0[i]} to ${P.y1[i]}` : 'not recorded'],
       ['Volume on record', `${fmt(P.ml[i])} ML`],
-      ['Total volume per year', `${fmt(P.rate[i], 1)} ML per year <small>(average of the previous three years)</small>`],
+      // the explorer's "Total volume per year": OGIA's Rate__avg_prev_3yr_ (the mean of 2022 to 2024), two decimals, n/a where the layer has none
+      ['Total volume per year', P.rate[i] > 0 ? `${fmtAU(P.rate[i], 2)} ML/year <small>(average of the previous three years, 2022 to 2024)</small>` : 'n/a'],
       ['Drawn depth', this._depthNote('wu', i, form, layer)],
     ]
     this.body.innerHTML = kv(rows)
@@ -137,7 +139,9 @@ export class BorePanel {
     this._head(planned ? `Planned well ${name}` : name, colour, `${esc(op)} · ${esc(basin)}`)
     const first = P.first[i], last = P.last[i], sum = P.sum[i]
     const ann = first && last >= first ? sum / (last - first + 1) : NaN
-    const ny = P.nyears, c = i * ny + (2024 - P.year0), cur = P.vol ? (P.vol[c - 2] + P.vol[c - 1] + P.vol[c]) / 30 : NaN
+    // the explorer's Current_rate: the exact mean of 2022 to 2024 packed as csg_cur (NaN where OGIA has none); an older pack falls back to the 0.1 ML quantised years
+    const ny = P.nyears, c = i * ny + (2024 - P.year0), curExact = P.cur ? P.cur[i] : NaN
+    const cur = Number.isFinite(curExact) ? curExact : (P.vol && first ? (P.vol[c - 2] + P.vol[c - 1] + P.vol[c]) / 30 : NaN)
     const k = P.target ? P.target[i] : 255, layerText = k !== 255 && byK[k] ? byK[k].name : null
     const depth = P.depth ? P.depth[i] : 0, installed = P.installed ? P.installed[i] : 0, inlet = ov ? ov.depthInfo('csg', i).inlet : null
     const rows = [
@@ -156,8 +160,9 @@ export class BorePanel {
       rows.push(['Production interval', inlet ? `${fmt(inlet[0])} to ${fmt(inlet[1])} m below ground` : 'not recorded'])
       rows.push(['Production', first ? (last >= 2024 ? `since ${first}` : `${first} to ${last}`) : 'no production recorded'])
       rows.push(['Water produced', `${fmt(sum)} ML in total`])
-      if (Number.isFinite(ann)) rows.push(['Annual rate since commencement', `${fmt(ann, 1)} ML per year`])
-      if (Number.isFinite(cur)) rows.push(['Current rate', `${fmt(cur, 1)} ML per year <small>(mean of 2022 to 2024)</small>`])
+      // the two rate lines of the explorer's popup, two decimals, n/a when unknown (SUMVOLUME / (Last_Prod - First_Prod + 1); the mean of 2022 to 2024)
+      rows.push(['Annual rate since commencement', Number.isFinite(ann) ? `${fmtAU(ann, 2)} ML/year` : 'n/a'])
+      rows.push(['Current rate', Number.isFinite(cur) ? `${fmtAU(cur, 2)} ML/year <small>(mean of 2022 to 2024)</small>` : 'n/a'])
     }
     rows.push(['Drawn depth', this._depthNote('csg', i, form, layerText)])
     this.body.innerHTML = kv(rows)

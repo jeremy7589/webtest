@@ -4,6 +4,7 @@
 // checkbox contract (applyChapter and the URL state call sync() to reflect the scene) and owns the legend keys that
 // replace the stratigraphy legend in Explore while a categorical layer is on.
 import { HOLDER_COLORS, OP_COLORS, BASIN_COLORS, CAT_COLORS, PURPOSE_COLORS, CSG_FORM_COLORS, WU_FORM_COLORS, WU_VOLUME_COLORS, STOPPED_COLOR, FALLBACK_COLOR } from '../scene/palette.js'
+import { HEAT_SETS, heatGradientCss } from '../scene/heatmap.js'
 
 /** Operator codes of the CSG layer (lookups.operators) to the names OGIA's story map uses. */
 export const OPERATOR_NAMES = { SANTOS: 'Santos (GLNG)', ORIGIN: 'Origin Energy (APLNG)', QGC: 'QGC (Shell)', ARROW: 'Arrow Energy', SENEX: 'Senex Energy', AGL: 'AGL', ARMOUR: 'Armour Energy', BRIDGEPORT: 'Bridgeport Energy' }
@@ -48,6 +49,18 @@ export class DataPanel {
     const drilled = root.querySelector('#tg-drilled'); if (drilled) drilled.addEventListener('change', () => app.setRegByDrilled(drilled.checked))
     const size = root.querySelector('#wellsize'); if (size) size.addEventListener('input', () => app.setWellSize(Number(size.value)))
     const only = root.querySelector('#data-surface-only'); if (only) only.addEventListener('click', () => app.surfaceOnly())
+    // the water explorer (D14.1): the two modes, the Heat map chip on the CSG and water use rows, the kernel radius
+    for (const b of root.querySelectorAll('[data-wumode]')) b.addEventListener('click', () => app.setWaterMode(b.dataset.wumode))
+    for (const b of root.querySelectorAll('[data-heat]')) b.addEventListener('click', () => app.setHeat(b.dataset.heat, b.getAttribute('aria-pressed') !== 'true'))
+    for (const b of root.querySelectorAll('[data-heat-radius] button')) b.addEventListener('click', () => app.setHeatRadius(Number(b.dataset.r)))
+  }
+
+  /** The explorer's mode as the scene reads: 'csg' or 'wu' when that set alone is on with its heat map, else null (combined by hand). */
+  waterMode() {
+    const ov = this.overlays; if (!ov || !ov.heatOn) return null
+    if (ov.visible.csg && ov.heatOn('csg') && !ov.visible.wu && !ov.heatOn('wu')) return 'csg'
+    if (ov.visible.wu && ov.heatOn('wu') && !ov.visible.csg && !ov.heatOn('csg')) return 'wu'
+    return null
   }
 
   /** Default 3D choice for a set when its row is turned on by hand: the Data tab checkbox (CSG on, the 30k bore sets off). */
@@ -85,6 +98,11 @@ export class DataPanel {
     const sizevol = this.root.querySelector('#tg-sizevol'); if (sizevol) sizevol.checked = ov.sizeByVolume
     const drilled = this.root.querySelector('#tg-drilled'); if (drilled) drilled.checked = !!ov.columns.regByDrilled
     const size = this.root.querySelector('#wellsize'); if (size) { size.value = ov.wellSize; const v = this.root.querySelector('#wellsize-val'); if (v) v.textContent = `${ov.wellSize} m` }
+    // the water explorer's modes, heat map chips and radius (D14.1)
+    const heatOn = (k) => !!(ov.heatOn && ov.heatOn(k)), mode = this.waterMode()
+    for (const b of this.root.querySelectorAll('[data-wumode]')) b.classList.toggle('active', b.dataset.wumode === mode)
+    for (const b of this.root.querySelectorAll('[data-heat]')) { const on = heatOn(b.dataset.heat); b.setAttribute('aria-pressed', on); b.classList.toggle('active', on) }
+    for (const seg of this.root.querySelectorAll('[data-heat-radius]')) { const row = seg.closest('.ditem'); seg.hidden = !(row && heatOn(row.dataset.key)); for (const b of seg.querySelectorAll('button')) b.classList.toggle('active', ov.heat && Number(b.dataset.r) === ov.heat.radius) }
     // rows with hidden options expand themselves when one of those options is on, so the state is never invisible
     const csg = this.items.get('csg'); if (csg && (ov.showPlanned || ov.sizeByVolume)) csg.classList.add('expanded')
     const reg = this.items.get('reg'); if (reg && (ov.pointMode.reg !== 'category' || ov.columns.regByDrilled)) reg.classList.add('expanded')
@@ -140,6 +158,12 @@ export class DataPanel {
         if (counts.size > top.length) rows.push([FALLBACK_COLOR, 'other aquifers'])
       }
       key(`Water supply bores by ${mode === 'volume' ? 'volume' : 'source aquifer'}`, rows, ov.is3D('wu') ? 'Drawn to the aquifer each bore draws from, as the model places it; width follows the water pumped.' : 'Size follows the water on record.')
+    }
+    // the water explorer's heat maps (D14.2): the explorer's legend titles over its ramp, with the radius and the sub text
+    for (const k of ['csg', 'wu']) {
+      if (!(ov.heatOn && ov.heatOn(k))) continue
+      const H = HEAT_SETS[k], r = ov.heat.radius
+      sections.push(`<div class="lkey"><h4>${H.title}</h4><div class="ld-bar heat-bar" style="background:${heatGradientCss(k)}"></div><div class="ld-bar-labels"><span>low</span><span>${r} km radius</span><span>high</span></div><div class="note">${H.sub[0].toUpperCase()}${H.sub.slice(1)}: ${H.note}</div></div>`)
     }
     if (ov.visible.reg && ov.pointMode.reg === 'purpose') {
       const rows = []; L.purpose.forEach((p, i) => rows.push([PURPOSE_COLORS[i] || FALLBACK_COLOR, PURPOSE_LABELS[p] || p.toLowerCase()]))

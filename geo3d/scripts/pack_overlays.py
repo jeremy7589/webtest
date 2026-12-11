@@ -210,6 +210,9 @@ cx_ = np.zeros(n, np.float32); cy_ = np.zeros(n, np.float32)
 cop = np.zeros(n, np.uint8); cbas = np.zeros(n, np.uint8); cform = np.zeros(n, np.uint8); cplan = np.zeros(n, np.uint8); cpet = np.zeros(n, np.uint8)
 cfirst = np.zeros(n, np.uint16); clast = np.zeros(n, np.uint16); csum = np.zeros(n, np.float32); cdepth = np.zeros(n, np.float32)
 cvol = np.zeros((n, len(YRS)), np.uint16)  # 0.1 ML units
+# v3.1: OGIA's Current_rate (the mean of VOL_2022 to VOL_2024, ML per year) kept exact, NaN where the service has none;
+# the 0.1 ML quantisation of cvol would move two thirds of the wells at two decimals
+ccur = np.full(n, np.nan, np.float32)
 # v2
 cinl0 = np.zeros(n, np.float32); cinl1 = np.zeros(n, np.float32); cinst = np.zeros(n, np.float32)
 cstart = np.zeros(n, np.uint16); ctarget = np.full(n, 255, np.uint8)
@@ -223,6 +226,8 @@ for i, f in enumerate(w):
     cplan[i] = 1 if p['Model_Well_Type'] == 'Planned' else 0
     cpet[i] = 1 if p['OGIA_PET_TYPE'] == 'Conventional P&G' else 0
     cfirst[i] = int(p['First_Prod'] or 0); clast[i] = int(p['Last_Prod'] or 0); csum[i] = p.get('SUMVOLUME') or 0
+    cur = p.get('Current_rate')
+    if cur is not None: ccur[i] = cur
     dep = p.get('BORE_DEPTH') or 0
     if dep < 0: stats['depth sentinel (negative) set to 0'] += 1; dep = 0   # one well carries -999
     cdepth[i] = dep
@@ -428,7 +433,7 @@ def add(name, a):
     blobs.append(bts + b'\0' * pad); arrays.append(dict(name=name, dtype=a.dtype.name, shape=list(a.shape), offset=off, length=len(bts)))
 names_u8 = np.frombuffer('\n'.join(cnames).encode('utf-8'), np.uint8)
 hid_u8 = np.frombuffer('\n'.join(chid).encode('utf-8'), np.uint8)
-for nm, a in [('csg_x', cx_), ('csg_y', cy_), ('csg_op', cop), ('csg_basin', cbas), ('csg_form', cform), ('csg_planned', cplan), ('csg_conv', cpet), ('csg_first', cfirst), ('csg_last', clast), ('csg_sum', csum), ('csg_depth', cdepth), ('csg_vol', cvol),
+for nm, a in [('csg_x', cx_), ('csg_y', cy_), ('csg_op', cop), ('csg_basin', cbas), ('csg_form', cform), ('csg_planned', cplan), ('csg_conv', cpet), ('csg_first', cfirst), ('csg_last', clast), ('csg_sum', csum), ('csg_depth', cdepth), ('csg_vol', cvol), ('csg_cur', ccur),
               ('csg_inlet0', cinl0), ('csg_inlet1', cinl1), ('csg_installed', cinst), ('csg_start', cstart), ('csg_target', ctarget), ('csg_names', names_u8), ('csg_hid', hid_u8),
               ('wu_x', bx), ('wu_y', by), ('wu_rn', brn), ('wu_form', bform), ('wu_status', bstat), ('wu_ml', bml), ('wu_rate', brate), ('wu_y0', byr0), ('wu_y1', byr1),
               ('wu_vol', wvol), ('wu_k', wk), ('wu_sub', wsub),
@@ -437,7 +442,7 @@ for nm, a in [('csg_x', cx_), ('csg_y', cy_), ('csg_op', cop), ('csg_basin', cba
               ('reg_iaa_date', riaad), ('reg_laa_date', rlaad), ('reg_baseline', rbase), ('reg_boreassess', rassess), ('reg_review', rrev), ('reg_secondary', rsec), ('reg_comment', rcom), ('reg_rule', rrule)]:
     add(nm, a)
 hdr = json.dumps({'kind': 'points', 'version': 3, 'generated': ov['generated'], 'counts': {'csg': n, 'wu': m, 'reg': k}, 'csgYears': [YRS[0], YRS[-1]], 'wuYears': [WU_Y0, WU_Y1],
-                  'units': {'csg_vol': 'ML x10 per year 1995..2025', 'wu_vol': 'ML x10 per year 1995..2024 (any volume above zero is stored as at least 1, so > 0 means pumping that year)', 'csg_inlet0': 'm below ground, 0 unknown', 'csg_inlet1': 'm below ground, 0 unknown', 'csg_installed': 'm, 0 unknown', 'csg_start': 'year the well enters the timeline (existing: first production, 0 unknown; planned: tenure commencement, at least 2026, 2030 when outside a tenure)', 'csg_target': 'geological model layer k of the target formation, 255 unknown', 'wu_k': 'geological model layer k, 255 unknown', 'wu_sub': 'sub interval: 0 whole, 1 upper half, 2 lower half, 3 top third, 4 middle third, 5 bottom third', 'csg_names': 'UTF-8 names joined by newline, point order', 'csg_hid': 'UTF-8 tenure holder bore ids joined by newline, empty where equal to the name or missing',
+                  'units': {'csg_vol': 'ML x10 per year 1995..2025', 'csg_cur': 'OGIA Current_rate, ML per year (mean of 2022 to 2024), NaN when the service has none','wu_vol': 'ML x10 per year 1995..2024 (any volume above zero is stored as at least 1, so > 0 means pumping that year)', 'csg_inlet0': 'm below ground, 0 unknown', 'csg_inlet1': 'm below ground, 0 unknown', 'csg_installed': 'm, 0 unknown', 'csg_start': 'year the well enters the timeline (existing: first production, 0 unknown; planned: tenure commencement, at least 2026, 2030 when outside a tenure)', 'csg_target': 'geological model layer k of the target formation, 255 unknown', 'wu_k': 'geological model layer k, 255 unknown', 'wu_sub': 'sub interval: 0 whole, 1 upper half, 2 lower half, 3 top third, 4 middle third, 5 bottom third', 'csg_names': 'UTF-8 names joined by newline, point order', 'csg_hid': 'UTF-8 tenure holder bore ids joined by newline, empty where equal to the name or missing',
                             'reg_iaa_date': 'IAA trigger date as year x 12 + month, 0 when none (sentinel 1990-01-01)', 'reg_laa_date': 'LAA maximum date as year x 12 + month, 0 when none (sentinels 1995-01-31 and 1990-01-01), 65535 for years beyond 2998', 'reg_baseline': '1 when a baseline assessment was submitted', 'reg_boreassess': '1 when a bore assessment was submitted', 'reg_review': 'index into lookups.reviewComments (annual review 2024 status), 0 none', 'reg_secondary': 'index into lookups.secondaryFormations, 0 none', 'reg_comment': 'index into lookups.aquiferComments, 0 none', 'reg_rule': 'index into lookups.rules (OGIA assessment rule), 0 none'},
                   'arrays': arrays}, separators=(',', ':')).encode(); hdr += b' ' * ((-len(hdr)) % 4)
 raw = b'GEO3' + np.uint32(len(hdr)).tobytes() + hdr + b''.join(blobs)
