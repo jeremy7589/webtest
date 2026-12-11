@@ -259,6 +259,30 @@ function hoverable(svg, { n, xs, x, mt, H, ml, W, probe, onHover }) {
 }
 
 /**
+ * The water explorer's trend line (D14.4): one value per year (years with volume only), straight segments, a soft fill
+ * under the line, small points, y from zero titled "Volume (ML)", hover "N ML". Drawn on paper (a light card) as the
+ * explorer draws it, so its own line colours read. Returns div.ld-chart (svg + tooltip).
+ */
+export function trendChart({ years, values, color = '#0b3c5d', fill = 'rgba(11,60,93,0.08)', width = 380, height = 250, yTitle = 'Volume (ML)' }) {
+  const svg = el('svg', { viewBox: `0 0 ${width} ${height}`, class: 'chart paper trend', role: 'img', 'aria-label': yTitle })
+  const ml = 56, mr = 12, mt = 12, mb = 30, W = width - ml - mr, H = height - mt - mb, n = years.length
+  const top = nice(Math.max(1, ...values) * 1.05)
+  const x = (i) => ml + (n > 1 ? i / (n - 1) * W : W / 2), y = (v) => mt + H - v / top * H
+  for (let g = 0; g <= 5; g++) { const v = top * g / 5; el('line', { x1: ml, x2: ml + W, y1: y(v), y2: y(v), class: 'pgrid' }, svg); el('text', { x: ml - 8, y: y(v) + 3.5, class: 'ptick', 'text-anchor': 'end' }, svg).textContent = v.toLocaleString('en-AU', { maximumFractionDigits: 0 }) }
+  el('text', { x: 12, y: mt + H / 2, class: 'ptitle', 'text-anchor': 'middle', transform: `rotate(-90 12 ${mt + H / 2})` }, svg).textContent = yTitle
+  const every = Math.max(1, Math.ceil(n / Math.max(1, Math.floor(W / 40))))
+  years.forEach((yr, i) => { if (i % every === 0) el('text', { x: x(i), y: height - 10, class: 'ptick', 'text-anchor': 'middle' }, svg).textContent = yr })
+  if (n) {
+    let d = ''; for (let i = 0; i < n; i++) d += `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(values[i]).toFixed(1)} `
+    el('path', { d: `${d}L${x(n - 1).toFixed(1)},${y(0).toFixed(1)} L${x(0).toFixed(1)},${y(0).toFixed(1)} Z`, fill }, svg)
+    el('path', { d, fill: 'none', stroke: color, 'stroke-width': 2, 'stroke-linejoin': 'round' }, svg)
+    for (let i = 0; i < n; i++) el('circle', { cx: x(i), cy: y(values[i]), r: 2, fill: color }, svg)
+  }
+  const xs = years.map((_, i) => i)
+  return hoverable(svg, { n, xs, x, mt, H, ml, W, probe: (i) => `<div class="ld-tip-h">${years[i]}</div><div>Volume/Year (ML) <b>${values[i].toLocaleString('en-AU', { maximumFractionDigits: 1, minimumFractionDigits: 1 })} ML</b></div>` })
+}
+
+/**
  * Chart 1: one elevation profile per capture along a transect. lines: [{ id, label, short, color, z: Float32Array }],
  * dist: metres along (shared), length metres. Returns a div.ld-chart (svg + tooltip with distance and elevation per line).
  */

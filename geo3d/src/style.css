@@ -961,3 +961,66 @@ details.bc-caveat p { margin: 5px 0 4px; font-size: 11.5px; line-height: 1.45; c
   .dd-legend i.trig { border-top-color: #dc2626; }
   .bc-printfoot { display: block; margin-top: 10px; font-size: 10px; color: #555; border-top: 1px solid #ddd; padding-top: 6px; word-break: break-all; }
 }
+
+/* ===================== water explorer (D14): modes, heat map chips, labels near the camera, area statistics ===================== */
+.wu-mode { margin: 2px 6px 8px; }
+.wu-mode button { white-space: normal; line-height: 1.25; padding: 6px 4px; font-size: 11px; }
+.wu-mode button.active { background: rgba(76,201,240,0.16); color: #bfe9fa; }
+.chip.xs { height: 24px; padding: 0 9px; font-size: 11px; }
+.heat-chip.active { background: rgba(76,201,240,0.18); border-color: var(--accent-2); color: #bfe9fa; }
+.seg.xs { flex: none; }
+.seg.xs button { padding: 4px 7px; font-size: 10.5px; }
+.seg.xs[hidden] { display: none; }
+.legend .ld-bar.heat-bar { background-color: rgba(255,255,255,0.06); }
+.story-key .sw.ramp { width: 26px; border-radius: 3px; }
+/* the zoom pill: red while labels are off, green once the view is close enough for them; in Explore the HUD becomes a grid so the pill
+   takes a row of its own above the compass, the scale bar and the badges (a wide scale bar would otherwise push it under the timeline) */
+body:not(.mode-story) .hud { display: grid; grid-template-columns: auto auto auto; align-items: end; justify-content: start; gap: 6px 12px; }
+body:not(.mode-story) .hud .zoom-pill { grid-column: 1 / -1; }
+.zoom-pill { display: inline-flex; align-items: center; gap: 5px; width: fit-content; padding: 3px 10px; border-radius: 999px; border: 2px solid #ef4444; background: rgba(10,15,26,0.86); font-size: 12px; font-weight: 600; color: #f6b6b6; white-space: nowrap; }
+.zoom-pill[hidden] { display: none; }
+.zoom-pill b { color: #fff; font-weight: 700; }
+.zoom-pill .zp-km { color: #fff; font-weight: 500; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.zoom-pill .zp-sep { color: var(--muted); }
+.zoom-pill.green { border-color: #22c55e; background: rgba(14,52,32,0.88); color: #9ef0b7; }
+body.mode-story .zoom-pill { display: none; }
+/* labels near the camera: white with a dark halo on a short leader, the well name (CSG) or "RN: n" (water use) */
+.near-label { position: relative; width: 0; height: 0; pointer-events: none; }
+.near-label::before { content: ''; position: absolute; left: -0.5px; bottom: 0; width: 1px; height: 22px; background: rgba(0,0,0,0.7); box-shadow: 0 0 0 0.5px rgba(255,255,255,0.45); }
+.near-label span { position: absolute; left: 0; bottom: 24px; transform: translateX(-50%); white-space: nowrap; font-size: 11.5px; font-weight: 700; color: #fff; letter-spacing: .01em; text-shadow: 0 0 2px rgba(0,0,0,.9), 0 0 4px rgba(0,0,0,.8), 0 1px 2px rgba(0,0,0,.9); }
+.near-label.wu::before { height: 14px; }
+.near-label.wu span { bottom: 16px; font-size: 10px; }
+/* area statistics: the group controls and the panel */
+.as-ctl { padding: 0 6px 4px; }
+.as-ctl .hint { margin: 6px 0 2px; }
+.as-ctl .as-status { font-size: 10.5px; color: var(--muted); }
+#as-draw.active { background: #ffe08a; box-shadow: 0 0 0 3px rgba(255,209,102,.25); }
+.bore-panel.area-stats .bp-body { padding-top: 6px; }
+.as-sec + .as-sec { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
+.as-sec h4 { margin: 8px 0 8px; }
+.as-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.as-card { background: rgba(255,255,255,0.05); border: 1px solid var(--line); border-radius: 10px; padding: 10px; text-align: center; min-width: 0; }
+.as-title { font-size: 11px; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); font-weight: 700; }
+.as-value { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 22px; font-weight: 700; color: #4cc9f0; margin-top: 4px; line-height: 1.2; white-space: nowrap; }
+.as-unit { font-family: var(--font); font-size: 12px; font-weight: 600; color: #c9d2e0; margin-left: 4px; }
+.as-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; font-weight: 700; color: #fff; margin: 14px 0 6px; }
+.as-forms { display: flex; flex-direction: column; gap: 2px; }
+.as-form { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; align-items: center; gap: 9px; width: 100%; text-align: left; padding: 7px 8px; border-radius: 8px; border: 1px solid transparent; background: none; color: var(--text); cursor: pointer; font-size: 12.5px; font-family: inherit; }
+.as-form:hover { background: rgba(255,255,255,0.06); }
+.as-form.active { background: rgba(76,201,240,0.12); border-color: rgba(76,201,240,0.4); }
+.as-form i { width: 12px; height: 12px; border-radius: 3px; border: 1px solid rgba(0,0,0,.25); display: inline-block; }
+.as-form .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.as-form .pct { font-family: var(--mono); font-variant-numeric: tabular-nums; font-weight: 700; color: #fff; }
+.as-chart { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 6px 4px 2px; margin-top: 10px; }
+.as-chart .ld-chart .cursor { stroke: rgba(0,0,0,0.35); }
+.as-empty { font-size: 12px; color: var(--muted); padding: 6px 2px; }
+.as-empty.paper { color: #64748b; padding: 10px 8px; }
+.chart.paper .pgrid { stroke: rgba(0,0,0,0.05); }
+.chart.paper .ptick { fill: #64748b; font-size: 10px; }
+.chart.paper .ptitle { fill: #475569; font-size: 10.5px; font-family: var(--font); }
+.as-checksum { text-align: right; font-size: 12px; color: var(--muted); font-family: var(--mono); font-variant-numeric: tabular-nums; margin-top: 6px; }
+.as-foot { font-size: 11.5px; color: #aab4c8; line-height: 1.4; margin-top: 4px; }
+@media (max-width: 860px) {
+  .zoom-pill { font-size: 11px; padding: 2px 8px; }
+  .near-label span { font-size: 10.5px; }
+}

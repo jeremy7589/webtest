@@ -8,9 +8,10 @@ import { LineMaterial } from 'three/addons/lines/LineMaterial.js'
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js'
 import { OVERLAY_GLSL, LIDAR_GLSL, LIDAR_UNIFORM_KEYS } from './material.js'
 import { Columns, ALL_YEARS } from './columns.js'
+import { HeatMap, HEAT_RADII, HEAT_RADIUS_DEFAULT } from './heatmap.js'
 import { HOLDER_COLORS, OP_COLORS, BASIN_COLORS, CAT_COLORS, PURPOSE_COLORS, CSG_FORM_COLORS, WU_FORM_COLORS, WU_VOLUME_COLORS, STOPPED_COLOR, colourOf, csgColourFn, wuColourFn, regColourFn } from './palette.js'
 
-export { HOLDER_COLORS, OP_COLORS, BASIN_COLORS, CAT_COLORS, PURPOSE_COLORS, CSG_FORM_COLORS, WU_FORM_COLORS, WU_VOLUME_COLORS, STOPPED_COLOR, colourOf, csgColourFn, wuColourFn, regColourFn, ALL_YEARS }
+export { HOLDER_COLORS, OP_COLORS, BASIN_COLORS, CAT_COLORS, PURPOSE_COLORS, CSG_FORM_COLORS, WU_FORM_COLORS, WU_VOLUME_COLORS, STOPPED_COLOR, colourOf, csgColourFn, wuColourFn, regColourFn, ALL_YEARS, HEAT_RADII, HEAT_RADIUS_DEFAULT }
 
 const POINT_KEYS = ['csg', 'wu', 'reg']
 const POLYGON_KINDS = ['mines', 'tenures', 'basins', 'cma']   // top most first (the fill draw order reversed)
@@ -61,9 +62,9 @@ function insideRings(rings, x, y) {
 }
 
 export class OverlayLayer extends THREE.EventDispatcher {
-  constructor({ model, viewer, context, data }) {
+  constructor({ model, viewer, context, data, heatWidth = 2048 }) {
     super()
-    this.model = model; this.viewer = viewer; this.context = context; this.data = data
+    this.model = model; this.viewer = viewer; this.context = context; this.data = data; this._heatWidth = heatWidth
     this.group = new THREE.Group(); this.group.name = 'overlays'
     model.root.add(this.group)
     this.lines = {}; this.points = {}; this.labels = { towns: [], mines: [] }
@@ -77,6 +78,10 @@ export class OverlayLayer extends THREE.EventDispatcher {
     // and the selected bore, which no filter ever hides
     this.regFilter = { cats: [false, true, true, true], preset: null, ring: null, keep: -1 }
     this.contourFormation = null   // formation code shown alone, or null for all 12
+    // the water explorer's heat maps (D14.2): which sets glow, the kernel radius, the ready canvases and the build timings
+    this.heat = { on: { csg: false, wu: false }, radius: HEAT_RADIUS_DEFAULT, ready: { csg: null, wu: null }, busy: 0, stats: {} }
+    this.pointOpacity = { csg: 1, wu: 1, reg: 1 }   // a chapter's fade per set; a heat map dims that set's flat sprites on top of it
+    this.area = null                                   // the statistics polygon (D14.4): { points: [{ x, y }], outline }
     this.lineMaterials = []
     this._initFillTexture()
     this._buildLines()
@@ -112,6 +117,8 @@ export class OverlayLayer extends THREE.EventDispatcher {
     this.tex.minFilter = THREE.LinearMipmapLinearFilter; this.tex.anisotropy = Math.min(8, this.viewer.renderer.capabilities.getMaxAnisotropy())
     const sh = this.model.shared
     sh.uOverlay.value = this.tex; sh.uOverlayBounds.value.set(this.bounds.x0, this.bounds.y0, this.bounds.x1, this.bounds.y1)
+    // the heat map densities share the fill bounds, so their canvases scale straight onto this one
+    this.heatmap = new HeatMap({ data: this.data, bounds: this.bounds, width: this._heatWidth, cacheMax: this._heatWidth > 1024 ? 3 : 2 })
   }
   _px(x, y) { const b = this.bounds, W = this.canvas.width, H = this.canvas.height; return [(x - b.x0) / (b.x1 - b.x0) * W, (y - b.y0) / (b.y1 - b.y0) * H] }
   _path(ctx, rings) { ctx.beginPath(); for (const poly of rings) for (const ring of poly) { ring.forEach((p, i) => { const [X, Y] = this._px(p[0], p[1]); if (i === 0) ctx.moveTo(X, Y); else ctx.lineTo(X, Y) }); ctx.closePath() } }
@@ -121,9 +128,13 @@ export class OverlayLayer extends THREE.EventDispatcher {
     if (this.visible.basins) for (const b of d.basins) { this._path(ctx, b.rings); ctx.fillStyle = b.name === 'Surat Basin' ? 'rgba(25,179,166,0.10)' : b.name === 'Bowen Basin' ? 'rgba(232,163,61,0.10)' : 'rgba(141,153,174,0.08)'; ctx.fill('evenodd') }
     if (this.visible.cma) { this._path(ctx, d.cma.rings); ctx.fillStyle = 'rgba(255,255,255,0.045)'; ctx.fill('evenodd') }
     if (this.visible.tenures) for (const t of d.tenures) { this._path(ctx, t.rings); const c = new THREE.Color(HOLDER_COLORS[t.holder] || '#adb5bd'); ctx.fillStyle = `rgba(${c.r * 255 | 0},${c.g * 255 | 0},${c.b * 255 | 0},0.42)`; ctx.fill('evenodd') }
+    // the water explorer's heat maps drape with the fills: over the tenures, under the mines (a stale radius shows until the new one is built)
+    for (const k of ['csg', 'wu']) { const e = this.heat.on[k] && this.heat.ready[k]; if (e) ctx.drawImage(e.canvas, 0, 0, this.canvas.width, this.canvas.height) }
     if (this.visible.mines) for (const m of d.mines) { this._path(ctx, m.rings); ctx.fillStyle = m.status === 'Operational' ? 'rgba(255,99,71,0.75)' : m.status === 'Proposed' ? 'rgba(255,171,64,0.55)' : 'rgba(200,120,80,0.6)'; ctx.fill('evenodd') }
+    // the statistics polygon (D14.4): the explorer's rgba(0,0,0,.2) fill, draped like everything else in this texture
+    if (this.area) { ctx.beginPath(); this.area.points.forEach((p, i) => { const [X, Y] = this._px(p.x, p.y); if (i === 0) ctx.moveTo(X, Y); else ctx.lineTo(X, Y) }); ctx.closePath(); ctx.fillStyle = 'rgba(0,0,0,0.2)'; ctx.fill() }
     this.tex.needsUpdate = true
-    const on = this.visible.cma || this.visible.tenures || this.visible.mines || this.visible.basins
+    const on = this.visible.cma || this.visible.tenures || this.visible.mines || this.visible.basins || !!(this.heat.on.csg && this.heat.ready.csg) || !!(this.heat.on.wu && this.heat.ready.wu) || !!this.area
     this.model.shared.uOverlayOn.value = on ? 1 : 0
     this.viewer.requestRender()
   }
@@ -421,7 +432,7 @@ export class OverlayLayer extends THREE.EventDispatcher {
     on = !!on
     if (!this.points[key] || this.d3[key] === on) return
     this.d3[key] = on
-    this._applyPointVisibility(key)
+    this._applyPointVisibility(key); this._applyOpacity(key)
     this.dispatchEvent({ type: 'change3d', key, on }); this.viewer.requestRender()
   }
   is3D(key) { return !!this.d3[key] }
@@ -434,8 +445,71 @@ export class OverlayLayer extends THREE.EventDispatcher {
   setShowPlanned(on) { this.showPlanned = !!on; this.points.csg.material.uniforms.uShowPlanned.value = on ? 1 : 0; this.columns.setShowPlanned(this.showPlanned); this.viewer.requestRender() }
   /** Register bores appear only once drilled when the timeline is on a year (tiny option, default off). */
   setRegByDrilled(on) { this.columns.setRegByDrilled(on) }
-  setPointOpacity(key, a) { this.points[key].material.uniforms.uOpacity.value = a; this.viewer.requestRender() }
+  /** A chapter's fade of a set (0..1); a heat map on that set dims its flat sprites to 35 % of it, columns stay as they are. */
+  setPointOpacity(key, a) { this.pointOpacity[key] = a; this._applyOpacity(key) }
+  _applyOpacity(key) { const p = this.points[key]; if (!p) return; const dim = this.heat.on[key] && !this.d3[key] ? 0.35 : 1; p.material.uniforms.uOpacity.value = (this.pointOpacity[key] ?? 1) * dim; this.viewer.requestRender() }
   setPointScale(s) { for (const p of Object.values(this.points)) p.material.uniforms.uScale.value = s; this.viewer.requestRender() }
+
+  // --- the water explorer's heat maps (D14.2) ------------------------------------------------------------------------
+  /** Glow a set (csg | wu) with its heat map, or stop; the density canvas is built once per set and radius, off the main thread. */
+  setHeat(key, on) {
+    on = !!on
+    if (!(key in this.heat.on) || this.heat.on[key] === on) return
+    this.heat.on[key] = on
+    this._applyOpacity(key)
+    if (on) this._ensureHeat(key); else this.redrawFills()
+    this.dispatchEvent({ type: 'heat', key, on }); this.viewer.requestRender()
+  }
+  /** Kernel radius in km (HEAT_RADII); the sets that are on rebuild, keeping the old glow until the new one is ready. */
+  setHeatRadius(km) {
+    km = Number(km); if (!HEAT_RADII.includes(km) || this.heat.radius === km) return
+    this.heat.radius = km
+    for (const k of ['csg', 'wu']) if (this.heat.on[k]) this._ensureHeat(k)
+    this.dispatchEvent({ type: 'heat', key: null, radius: km })
+  }
+  heatOn(key) { return !!this.heat.on[key] }
+  anyHeat() { return !!(this.heat.on.csg || this.heat.on.wu) }
+  /** The sets glowing, in the order csg, wu. */
+  heatSets() { return ['csg', 'wu'].filter(k => this.heat.on[k]) }
+  _ensureHeat(key) {
+    const r = this.heat.radius, cached = this.heatmap.get(key, r)
+    if (cached) { this.heat.ready[key] = cached; this.redrawFills(); return }
+    this.heat.busy++; this.dispatchEvent({ type: 'heatbusy', busy: this.heat.busy })
+    const t0 = performance.now()
+    this.heatmap.build(key, r).then(entry => {
+      this.heat.stats[`${key}:${r}`] = { worker: Math.round(entry.ms), total: Math.round(performance.now() - t0), p98: entry.p98, points: entry.points, cells: entry.cells }
+      if (this.heat.on[key] && this.heat.radius === r) { this.heat.ready[key] = entry; this.redrawFills(); this.dispatchEvent({ type: 'heatready', key, entry }) }
+    }).catch(e => console.warn('heat map failed', e)).finally(() => { this.heat.busy--; this.dispatchEvent({ type: 'heatbusy', busy: this.heat.busy }) })
+  }
+
+  // --- the statistics polygon (D14.4) ---------------------------------------------------------------------------------
+  /** The area a visitor drew (scene km, three corners or more): a draped fill in the texture and the explorer's blue outline; null clears it. */
+  setAreaPolygon(points) {
+    if (this.area && this.area.outline) {
+      const o = this.area.outline; this.group.remove(o); o.geometry.dispose()
+      const k = this.lineMaterials.indexOf(o.material); if (k >= 0) this.lineMaterials.splice(k, 1); o.material.dispose()
+    }
+    this.area = null
+    if (points && points.length >= 3) {
+      const ring = points.map(p => [p.x, p.y]); ring.push(ring[0])
+      const outline = this._lineObject([ring], { color: 0x2563eb, width: 1.5, opacity: 0.95, lift: 0.07 }); outline.name = 'area-polygon'; outline.renderOrder = 4
+      this.group.add(outline); this.area = { points: points.map(p => ({ x: p.x, y: p.y })), outline }
+    }
+    this.redrawFills()
+  }
+  /** Indices of a point set inside a polygon (scene km); planned CSG wells are left out, as the explorer shows existing wells only. */
+  pointsWithin(key, points) {
+    const P = this.data.points[key]; if (!P || !points || points.length < 3) return []
+    const flat = new Float64Array(points.length * 2); let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
+    points.forEach((p, i) => { flat[i * 2] = p.x; flat[i * 2 + 1] = p.y; if (p.x < x0) x0 = p.x; if (p.x > x1) x1 = p.x; if (p.y < y0) y0 = p.y; if (p.y > y1) y1 = p.y })
+    const out = [], planned = key === 'csg' ? P.planned : null
+    for (let i = 0, n = P.x.length; i < n; i++) {
+      if (planned && planned[i]) continue
+      const x = P.x[i], y = P.y[i]; if (x < x0 || x > x1 || y < y0 || y > y1) continue
+      if (insideRings([flat], x, y)) out.push(i)
+    }
+    return out
+  }
   setSelected(key, i) {
     for (const [k, p] of Object.entries(this.points)) p.material.uniforms.uSelected.value = k === key ? i : -1
     // a selected register bore is never hidden by the category filter (D13.4); the ring marks every selected point (D13.5)

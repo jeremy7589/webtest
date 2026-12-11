@@ -44,6 +44,8 @@ export async function loadOverlays(base, onProgress) {
       // (existing: first production, 0 unknown; planned: tenure commencement, at least 2026, 2030 outside a tenure),
       // geological model layer k of the target formation (255 unknown)
       inlet0: A('csg_inlet0'), inlet1: A('csg_inlet1'), installed: A('csg_installed'), start: A('csg_start'), target: A('csg_target'),
+      // v3.1: OGIA's Current_rate (mean of 2022 to 2024, ML per year) exact, NaN where the service has none; null in an older pack
+      cur: A('csg_cur'),
       /** Well name (BORE_NAME) for point i, decoded on first use. */
       name: lazyStrings(arrays.csg_names),
       /** Tenure holder bore id where it differs from the name, else ''. */
