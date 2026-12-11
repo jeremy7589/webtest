@@ -262,17 +262,17 @@
     <div class="legend" id="legend"></div>
 
     <div class="hud">
-      <!-- in Explore the HUD is a grid: the zoom pill on its own row, then the compass, the scale bar and the badges; the pill is first so the row collapses when it is hidden -->
+      <!-- in Explore the HUD is a grid: the compass, the scale bar and the badges on one row, the zoom pill on a row of its own below them (its row collapses when it is hidden) -->
       <div class="compass" id="compass" title="Click to face north">
         <svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="30" class="ring"/><path d="M32 6l8 26-8-6-8 6z" class="n"/><path d="M32 58l-8-26 8 6 8-6z" class="s"/><text x="32" y="22" text-anchor="middle">N</text></svg>
       </div>
       <div class="scalebar" id="scalebar"><div class="bar"></div><span id="scale-label">100 km</span></div>
-      <!-- the water explorer's zoom pill (D14.3): view width and whether well name or RN labels show; Explore only, on its own row above the compass -->
-      <div class="zoom-pill" id="zoom-pill" hidden aria-live="off"><b>Zoom:</b><span class="zp-km">·</span><span class="zp-sep">·</span><span class="zp-hint">Zoom in for well names</span></div>
       <div class="hud-stack">
         <div class="exag-badge mono" id="exag-badge" title="Vertical exaggeration">12× vertical</div>
         <div class="readout mono" id="readout"></div>
       </div>
+      <!-- the water explorer's zoom pill (D14.3): view width and whether well name or RN labels show; Explore only, the bottom row of the HUD -->
+      <div class="zoom-pill" id="zoom-pill" hidden aria-live="off"><b>Zoom:</b><span class="zp-km">·</span><span class="zp-sep">·</span><span class="zp-hint">Zoom in for well names</span></div>
     </div>
 
     <div class="timeline" id="timeline" hidden aria-label="Timeline" tabindex="-1">

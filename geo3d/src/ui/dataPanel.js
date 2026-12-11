@@ -136,6 +136,14 @@ export class DataPanel {
     }
     if (ov.visible.mines) key('Coal mines', Object.entries(MINE_STATUS_COLORS).map(([s, c]) => [c, s.toLowerCase()]), 'Mining leases, October 2025.')
     if (ov.visible.basins) key('Basins', [[BASIN_FILL_COLORS['Surat Basin'], 'Surat Basin'], [BASIN_FILL_COLORS['Bowen Basin'], 'Bowen Basin'], [BASIN_FILL_COLORS.other, 'Clarence-Moreton, Mulgildie, alluvium']], 'Dashed outlines. Click a basin for its target formations.')
+    // the water explorer's heat maps (D14.2): the explorer's legend title over its ramp, with the radius and the sub text, above its set's key
+    // (the ramp stays while the heat is on, even with the set's markers hidden by hand)
+    const heatKey = (k) => {
+      if (!(ov.heatOn && ov.heatOn(k))) return
+      const H = HEAT_SETS[k], r = ov.heat.radius
+      sections.push(`<div class="lkey"><h4>${H.title}</h4><div class="ld-bar heat-bar" style="background:${heatGradientCss(k)}"></div><div class="ld-bar-labels"><span>low</span><span>${r} km radius</span><span>high</span></div><div class="note">${H.sub[0].toUpperCase()}${H.sub.slice(1)}: ${H.note}</div></div>`)
+    }
+    heatKey('csg')
     if (ov.visible.csg) {
       const P = D.points.csg, mode = ov.pointMode.csg, rows = []
       if (mode === 'basin') rows.push([BASIN_COLORS[0], 'Surat Basin well'], [BASIN_COLORS[1], 'Bowen Basin well'])
@@ -148,6 +156,7 @@ export class DataPanel {
       if (ov.sizeByVolume) notes.push('Width follows the water produced in the year shown.')
       key(`CSG wells by ${mode === 'operator' ? 'operator' : mode === 'basin' ? 'basin' : 'target formation'}`, rows, notes.join(' '))
     }
+    heatKey('wu')
     if (ov.visible.wu) {
       const P = D.points.wu, mode = ov.pointMode.wu, rows = []
       if (mode === 'volume') rows.push([WU_VOLUME_COLORS.high, 'more than 1,000 ML on record'], [WU_VOLUME_COLORS.mid, '100 to 1,000 ML'], [WU_VOLUME_COLORS.low, 'under 100 ML'])
@@ -158,12 +167,6 @@ export class DataPanel {
         if (counts.size > top.length) rows.push([FALLBACK_COLOR, 'other aquifers'])
       }
       key(`Water supply bores by ${mode === 'volume' ? 'volume' : 'source aquifer'}`, rows, ov.is3D('wu') ? 'Drawn to the aquifer each bore draws from, as the model places it; width follows the water pumped.' : 'Size follows the water on record.')
-    }
-    // the water explorer's heat maps (D14.2): the explorer's legend titles over its ramp, with the radius and the sub text
-    for (const k of ['csg', 'wu']) {
-      if (!(ov.heatOn && ov.heatOn(k))) continue
-      const H = HEAT_SETS[k], r = ov.heat.radius
-      sections.push(`<div class="lkey"><h4>${H.title}</h4><div class="ld-bar heat-bar" style="background:${heatGradientCss(k)}"></div><div class="ld-bar-labels"><span>low</span><span>${r} km radius</span><span>high</span></div><div class="note">${H.sub[0].toUpperCase()}${H.sub.slice(1)}: ${H.note}</div></div>`)
     }
     if (ov.visible.reg && ov.pointMode.reg === 'purpose') {
       const rows = []; L.purpose.forEach((p, i) => rows.push([PURPOSE_COLORS[i] || FALLBACK_COLOR, PURPOSE_LABELS[p] || p.toLowerCase()]))

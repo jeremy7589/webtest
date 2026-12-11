@@ -974,7 +974,8 @@ details.bc-caveat p { margin: 5px 0 4px; font-size: 11.5px; line-height: 1.45; c
 .legend .ld-bar.heat-bar { background-color: rgba(255,255,255,0.06); }
 .story-key .sw.ramp { width: 26px; border-radius: 3px; }
 /* the zoom pill: red while labels are off, green once the view is close enough for them; in Explore the HUD becomes a grid so the pill
-   takes a row of its own above the compass, the scale bar and the badges (a wide scale bar would otherwise push it under the timeline) */
+   takes the bottom row on its own, under the compass, the scale bar and the badges (a wide scale bar would otherwise push it under the
+   timeline); the HUD stays under the panel's bottom edge (118 px) with the 58 px compass, a 6 px gap and the 24 px pill */
 body:not(.mode-story) .hud { display: grid; grid-template-columns: auto auto auto; align-items: end; justify-content: start; gap: 6px 12px; }
 body:not(.mode-story) .hud .zoom-pill { grid-column: 1 / -1; }
 .zoom-pill { display: inline-flex; align-items: center; gap: 5px; width: fit-content; padding: 3px 10px; border-radius: 999px; border: 2px solid #ef4444; background: rgba(10,15,26,0.86); font-size: 12px; font-weight: 600; color: #f6b6b6; white-space: nowrap; }
@@ -1022,5 +1023,8 @@ body.mode-story .zoom-pill { display: none; }
 .as-foot { font-size: 11.5px; color: #aab4c8; line-height: 1.4; margin-top: 4px; }
 @media (max-width: 860px) {
   .zoom-pill { font-size: 11px; padding: 2px 8px; }
+  body:not(.mode-story) .hud { gap: 4px 8px; }
+  /* the open sheet leaves 60 px under it for the HUD: the compass row alone fits, so the pill waits until the sheet closes */
+  body.sheet-open .zoom-pill { display: none; }
   .near-label span { font-size: 10.5px; }
 }
