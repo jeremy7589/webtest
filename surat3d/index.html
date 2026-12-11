@@ -10,12 +10,12 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=IBM+Plex+Mono:wght@400;500&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23101827'/%3E%3Cpath d='M4 12c6-4 10 2 16-1s8-2 8 0v5c-6 2-10-3-16 0s-8 3-8 1z' fill='%23f2d335'/%3E%3Cpath d='M4 19c6-3 10 2 16-1s8-2 8 0v4H4z' fill='%232bb5b4'/%3E%3Cpath d='M4 23c6-2 10 2 16-1s8-1 8 1v5H4z' fill='%23d9546b'/%3E%3C/svg%3E" />
-  <script type="module" crossorigin src="./assets/index-9PBu3FP9.js"></script>
+  <script type="module" crossorigin src="./assets/index-rTjim5cL.js"></script>
   <link rel="modulepreload" crossorigin href="./assets/rolldown-runtime-XKyaHtl9.js">
   <link rel="modulepreload" crossorigin href="./assets/bvh-T63Y1C9l.js">
   <link rel="modulepreload" crossorigin href="./assets/three-CVGf2kIl.js">
   <link rel="modulepreload" crossorigin href="./assets/post-BQjK9djr.js">
-  <link rel="stylesheet" crossorigin href="./assets/index-B1aFkisX.css">
+  <link rel="stylesheet" crossorigin href="./assets/index-DINjHx6t.css">
 </head>
 <body>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -121,6 +121,8 @@
         </div>
         <div class="dgroup" data-group="wells">
           <div class="dgroup-title">Wells and bores</div>
+          <!-- the bore search card (ui/boreSearch.js fills it): RN search, typeahead, recent, bores near an address, Start here -->
+          <div class="bs-card" id="bore-search" data-key="rn-search" aria-label="Find a bore"></div>
           <div class="ditem" data-key="csg">
             <div class="drow"><i class="dsw key" style="background:linear-gradient(90deg,#e4572e 25%,#4cc9f0 25%,#4cc9f0 50%,#f2b134 50%,#f2b134 75%,#9b5de5 75%)"></i><div class="dnm">CSG wells<small>11,798 existing wells and 10,102 planned</small></div><button class="dchev" aria-label="More options" aria-expanded="false" title="More options"><svg><use href="#i-chev"/></svg></button><label class="eye-tog" title="Show or hide"><input type="checkbox" data-ov="csg" /><svg class="on"><use href="#i-eye"/></svg><svg class="off"><use href="#i-eye-off"/></svg></label></div>
             <div class="dopts">
@@ -140,14 +142,22 @@
             </div>
           </div>
           <div class="ditem" data-key="reg">
-            <div class="drow"><i class="dsw key" style="background:linear-gradient(90deg,#ff4d6d 34%,#ffb703 34%,#ffb703 67%,#ff8fa3 67%)"></i><div class="dnm">Bore register<small>1,351 listed as affected, or all 32,300</small></div><button class="dchev" aria-label="More options" aria-expanded="false" title="More options"><svg><use href="#i-chev"/></svg></button><label class="eye-tog" title="Show or hide"><input type="checkbox" data-ov="reg" /><svg class="on"><use href="#i-eye"/></svg><svg class="off"><use href="#i-eye-off"/></svg></label></div>
+            <div class="drow"><i class="dsw key" style="background:linear-gradient(90deg,#BD7EBE 34%,#7EB0D5 34%,#7EB0D5 67%,#B2E061 67%)"></i><div class="dnm">Bore register<small>744 predicted to be affected, or all 32,300</small></div><button class="dchev" aria-label="More options" aria-expanded="false" title="More options"><svg><use href="#i-chev"/></svg></button><label class="eye-tog" title="Show or hide"><input type="checkbox" data-ov="reg" /><svg class="on"><use href="#i-eye"/></svg><svg class="off"><use href="#i-eye-off"/></svg></label></div>
             <div class="dopts">
-              <div class="seg sm" data-style="regfilter" role="group" aria-label="Which registered bores"><button data-v="affected" class="active">Affected only</button><button data-v="all">All bores</button></div>
               <label class="tog sm" title="Draw each bore as a column down to the aquifer it draws from, as the model places it"><input type="checkbox" data-d3="reg" /><span>3D depth</span></label>
+              <!-- the map categories with live counts, the all bores switch and the Advanced disclosure (ui/boreSearch.js fills it) -->
+              <div class="bs-cats" id="bs-cats"></div>
             </div>
             <div class="dmore">
               <div class="seg sm" data-style="reg" role="group" aria-label="Colour registered bores by"><button data-v="category" class="active">Category</button><button data-v="purpose">Purpose</button></div>
               <label class="tog sm" title="On the timeline, a bore appears only once it has been drilled"><input type="checkbox" id="tg-drilled" /><span>Only once drilled</span></label>
+            </div>
+          </div>
+          <div class="ditem" data-key="contours">
+            <div class="drow"><i class="dsw key ct" style="background:linear-gradient(90deg,#FFC90E 25%,#E6B4D6 25%,#E6B4D6 50%,#8DD9D9 50%,#8DD9D9 75%,#465069 75%)"></i><div class="dnm">Predicted impact areas<small>IAA and LAA outlines for 12 formations, UWIR 2025</small></div><label class="eye-tog" title="Show or hide"><input type="checkbox" data-ov="contours" /><svg class="on"><use href="#i-eye"/></svg><svg class="off"><use href="#i-eye-off"/></svg></label></div>
+            <div class="dopts">
+              <!-- legend lines, the twelve formation chips and Show all formations (ui/boreSearch.js fills it) -->
+              <div class="bs-contours" id="bs-contours"></div>
             </div>
           </div>
           <div class="model-hint" id="data-model-hint" hidden>
@@ -320,6 +330,7 @@
           <tr><td><kbd>E</kbd></td><td>Toggle exploded view</td></tr>
           <tr><td><kbd>[</kbd> <kbd>]</kbd></td><td>Vertical exaggeration</td></tr>
           <tr><td><kbd>N</kbd> <kbd>I</kbd></td><td>LiDAR tab: new transect, read a point (Esc stops drawing or reading)</td></tr>
+          <tr><td><kbd>/</kbd></td><td>Find a bore: the registration number field on the Data tab</td></tr>
           <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>Move the section plane, or step the timeline when it has focus</td></tr>
           <tr><td><kbd>Space</kbd></td><td>Play or pause the timeline when it has focus</td></tr>
           <tr><td><kbd>H</kbd></td><td>Hide or show the panel</td></tr>

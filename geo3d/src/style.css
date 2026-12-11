@@ -796,7 +796,7 @@ body.ld-adv .ld-pane .ld-radio.adv-only, body.ld-adv .lidar-dock .chip.adv-only 
 .bs-summary { font-size: 12px; color: #dbe3ef; margin: 0 0 8px; line-height: 1.4; }
 .bs-empty { padding: 9px 10px; border-radius: 10px; border: 1px solid var(--line); background: rgba(255,255,255,0.04); font-size: 12px; line-height: 1.45; }
 .bs-rows { display: flex; flex-direction: column; gap: 2px; }
-.bs-row { display: grid; grid-template-columns: 72px 62px auto minmax(0, 1fr); align-items: center; gap: 8px; width: 100%; text-align: left; padding: 5px 8px; border-radius: 8px; border: 1px solid transparent; background: none; cursor: pointer; font-size: 12px; }
+.bs-row { display: grid; grid-template-columns: 66px 72px auto minmax(0, 1fr); align-items: center; gap: 8px; width: 100%; text-align: left; padding: 5px 8px; border-radius: 8px; border: 1px solid transparent; background: none; cursor: pointer; font-size: 12px; }
 .bs-row:hover, .bs-row:focus-visible { background: rgba(255,255,255,0.07); border-color: var(--line); }
 .bs-row .dist { color: var(--muted); font-size: 11px; font-family: var(--mono); }
 .bs-row .rn { font-family: var(--mono); }
@@ -814,5 +814,5 @@ body.ld-adv .ld-pane .ld-radio.adv-only, body.ld-adv .lidar-dock .chip.adv-only 
 .near-ring.hot::before { left: -8.5px; top: -19px; width: 17px; height: 17px; border-width: 2.5px; background: rgba(255,209,102,.35); box-shadow: 0 0 0 1px rgba(0,0,0,.6), 0 0 12px rgba(255,209,102,.8); }
 @media (max-width: 860px) {
   .bs-card { margin: 2px 0 10px; padding: 9px 10px; }
-  .bs-row { grid-template-columns: 66px 58px auto minmax(0, 1fr); gap: 6px; }
+  .bs-row { grid-template-columns: 62px 70px auto minmax(0, 1fr); gap: 6px; }   /* ten digit RNs (1200001161) need 70 px of mono */
 }
