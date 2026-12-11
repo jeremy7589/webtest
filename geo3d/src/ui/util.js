@@ -16,7 +16,10 @@ export function toast(msg, ms = 3200) {
 
 /** Save text as a file through a temporary link (CSV, JSON, plain text). */
 export function downloadText(name, text, mime = 'text/plain') {
-  const blob = new Blob([text], { type: `${mime};charset=utf-8` })
+  downloadBlob(name, new Blob([text], { type: `${mime};charset=utf-8` }))
+}
+/** Save a Blob (a PNG, a CSV built elsewhere) through a temporary link. */
+export function downloadBlob(name, blob) {
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a'); a.href = url; a.download = name; a.rel = 'noopener'
   document.body.appendChild(a); a.click(); a.remove()

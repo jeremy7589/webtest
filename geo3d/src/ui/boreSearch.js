@@ -12,7 +12,7 @@ import { ymDate } from '../data/overlays.js'
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
 const fmt = (n) => fmtAU(n, 0, '')
 export const QLD_BORE = (rn) => `https://resources.information.qld.gov.au/groundwater/reports/borereport?gw_pub_borecard&p_rn=${rn}`
-const DATA_VINTAGE = 'March 2026'
+export const DATA_VINTAGE = 'March 2026'
 const RECENT_KEY = 'su.recentRN', START_KEY = 'su.boreStart'
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 

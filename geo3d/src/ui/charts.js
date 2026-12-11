@@ -1,4 +1,5 @@
 // Small dependency-free SVG charts for the narrative cards and the bore panel.
+import { milestones } from '../data/drawdown.js'
 const NS = 'http://www.w3.org/2000/svg'
 const el = (tag, attrs = {}, parent) => { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); if (parent) parent.appendChild(e); return e }
 const fmtK = (v) => v >= 1e6 ? (v / 1e6).toFixed(1) + ' M' : v >= 1000 ? Math.round(v / 1000).toLocaleString() + ' k' : String(Math.round(v))
@@ -58,30 +59,141 @@ export function barChart({ items, width = 420, unit = '', maxValue = null, forma
   return svg
 }
 
-/** Predicted drawdown band for one bore. series {years,p5,p50,p95}, trigger metres */
-export function drawdownChart({ series, width = 420, height = 190, trigger = 5, today = new Date().getFullYear(), colour = '#ff4d6d' }) {
-  const svg = el('svg', { viewBox: `0 0 ${width} ${height}`, class: 'chart', role: 'img', 'aria-label': 'Predicted drop in water level' })
-  const ml = 36, mr = 10, mt = 14, mb = 24, W = width - ml - mr, H = height - mt - mb
-  const yrs = series.years, n = yrs.length
-  const vals = [...series.p95, ...series.p50].filter(v => v !== null)
-  const top = nice(Math.max(trigger * 1.3, ...vals) * 1.05)
-  const x = (i) => ml + i / (n - 1) * W, y = (v) => mt + v / top * H   // drawdown grows downward
-  const gN = (top / 4) % 1 === 0 ? 4 : 5   // round tick values (50 m → 10, 20, 30…)
-  for (let g = 0; g <= gN; g++) { const v = top * g / gN; el('line', { x1: ml, x2: ml + W, y1: y(v), y2: y(v), class: 'grid' }, svg); el('text', { x: ml - 6, y: y(v) + 3, class: 'tick', 'text-anchor': 'end' }, svg).textContent = Math.round(v) + ' m' }
-  yrs.forEach((yr, i) => { if (yr % 20 === 0) el('text', { x: x(i), y: height - 6, class: 'tick', 'text-anchor': 'middle' }, svg).textContent = yr })
-  // band p5..p95
-  let d = '', first = true
-  for (let i = 0; i < n; i++) { if (series.p5[i] === null) continue; d += `${first ? 'M' : 'L'}${x(i).toFixed(1)},${y(series.p5[i]).toFixed(1)} `; first = false }
-  for (let i = n - 1; i >= 0; i--) { if (series.p95[i] === null) continue; d += `L${x(i).toFixed(1)},${y(series.p95[i]).toFixed(1)} ` }
-  if (d) el('path', { d: d + 'Z', fill: colour, opacity: 0.22 }, svg)
-  let p = '', f2 = true
-  for (let i = 0; i < n; i++) { if (series.p50[i] === null) continue; p += `${f2 ? 'M' : 'L'}${x(i).toFixed(1)},${y(series.p50[i]).toFixed(1)} `; f2 = false }
-  if (p) el('path', { d: p, fill: 'none', stroke: colour, 'stroke-width': 2 }, svg)
-  // trigger line and today
-  el('line', { x1: ml, x2: ml + W, y1: y(trigger), y2: y(trigger), class: 'trigger' }, svg)
-  el('text', { x: ml + W, y: y(trigger) - 4, class: 'tick strong', 'text-anchor': 'end' }, svg).textContent = `${trigger} m make good trigger`
-  const ti = yrs.indexOf(today); if (ti >= 0) { el('line', { x1: x(ti), x2: x(ti), y1: mt, y2: mt + H, class: 'marker' }, svg); el('text', { x: x(ti) + 4, y: mt + 10, class: 'tick' }, svg).textContent = 'today' }
-  return svg
+// ---------------------------------------------------------------- predicted drawdown (ui/boreCard.js, chapter 10)
+const DD = { fg: '#e6ebf0', fg1: '#9aa6bc', bg: '#0b1120', accent: '#ffd166', danger: '#ff6b6b', font: 'Inter, system-ui, sans-serif' }
+const DD_LIGHT = { fg: '#0f172a', fg1: '#475467', bg: '#ffffff', accent: '#0a6fd6', danger: '#dc2626', font: DD.font }   // paper
+const YEAR_STEPS = [1, 2, 5, 10, 20, 50, 100, 200, 500]
+/** Years in [t0, t1] on a step that keeps at most maxN ticks (the owner's 1, 2, 5, 10, 20, 50, 100, 200 year grid). */
+function yearTicks(t0, t1, maxN) {
+  const y0 = new Date(t0).getUTCFullYear(), y1 = new Date(t1).getUTCFullYear()
+  const step = YEAR_STEPS.find(s => (y1 - y0) / s <= maxN) || 500
+  const out = []
+  for (let y = Math.ceil(y0 / step) * step; y <= y1; y += step) { const t = Date.UTC(y, 0, 1); if (t >= t0 && t <= t1) out.push({ y, t }) }
+  return out
+}
+/** The time window of a range: "25" today minus 2 years to today plus 25; "2100" 2000 to 2100; "full" 2000 to 3000. */
+export function drawdownWindow(range, now = Date.now()) {
+  if (range === '25' || range === 25) return [now - 2 * 365.25 * 86400000, now + 25 * 365.25 * 86400000]
+  if (range === 'full') return [Date.UTC(2000, 0, 1), Date.UTC(3000, 0, 1)]
+  return [Date.UTC(2000, 0, 1), Date.UTC(2100, 0, 1)]
+}
+/**
+ * Predicted drawdown for one bore in the bore search tool's design: inverted Y (0 at the top, max(6, ceil(1.1 x largest
+ * P95))), the P5 to P95 band with dashed edge lines, the P50 line, the dashed red 5 m make good trigger, the shaded past,
+ * a "Today" line, milestone bullets ("Crosses 5 m", "Largest drop N m") and a hover tooltip. series is the loader's
+ * { t, p5, p50, p95, n }; ms the milestones of data/drawdown.js (computed here when absent); range "25" | "2100" | "full";
+ * compare [{ rn, series, color }] overlays other bores' P50. Everything is drawn with inline presentation attributes so
+ * the svg exports to PNG as it looks on screen. Returns div.ld-chart (svg + .ld-tip); compact is the story card's form.
+ */
+export function drawdownChart({ series, ms = null, range = '2100', compare = [], width = 600, height = 260, compact = false, trigger = 5, now = Date.now(), theme = 'dark' }) {
+  const box = document.createElement('div'); box.className = 'ld-chart dd-chart'
+  const C = theme === 'light' ? DD_LIGHT : DD
+  if (!series || !series.n) { box.textContent = 'No prediction timeseries.'; return box }
+  const s = series, n = s.n
+  const m = ms || milestonesOf(s, trigger, now)
+  const ml = compact ? 34 : 46, mr = compact ? 10 : 14, mt = compact ? 12 : 18, mb = compact ? 22 : 28, W = width - ml - mr, H = height - mt - mb
+  const [x0, x1] = drawdownWindow(range, now)
+  let top = 0
+  for (let i = 0; i < n; i++) if (s.t[i] >= x0 && s.t[i] <= x1 && s.p95[i] > top) top = s.p95[i]
+  for (const c of compare) if (c.series) for (let i = 0; i < c.series.n; i++) if (c.series.t[i] >= x0 && c.series.t[i] <= x1 && c.series.p50[i] > top) top = c.series.p50[i]
+  const yMax = Math.max(6, Math.ceil(1.1 * top))
+  const x = (t) => ml + (t - x0) / (x1 - x0) * W, y = (v) => mt + v / yMax * H
+  const svg = el('svg', { viewBox: `0 0 ${width} ${height}`, class: 'chart dd-svg', role: 'img', 'aria-label': 'Predicted drop in water level', 'font-family': C.font, 'data-range': range })
+  const clipId = `ddclip${Math.floor(Math.random() * 1e9)}`
+  const defs = el('defs', {}, svg); el('rect', { x: ml, y: mt, width: W, height: H }, el('clipPath', { id: clipId }, defs))
+  // shaded past (1990 to today) and the grid
+  const pa = Math.max(x0, Date.UTC(1990, 0, 1)), pb = Math.min(now, x1)
+  if (pb > pa) el('rect', { x: x(pa), y: mt, width: x(pb) - x(pa), height: H, fill: C.fg1, 'fill-opacity': 0.08 }, svg)
+  const yStep = YEAR_STEPS.find(st => yMax / st <= 6) || 500
+  for (let v = 0; v <= yMax; v += yStep) {
+    el('line', { x1: ml, x2: ml + W, y1: y(v), y2: y(v), stroke: '#ffffff', 'stroke-opacity': v === 0 ? 0.25 : 0.08 }, svg)
+    el('text', { x: ml - 6, y: y(v) + 3.5, fill: C.fg1, 'font-size': 10.5, 'text-anchor': 'end' }, svg).textContent = String(v)
+  }
+  for (const tk of yearTicks(x0, x1, compact ? 6 : 9)) {
+    el('line', { x1: x(tk.t), x2: x(tk.t), y1: mt, y2: mt + H, stroke: '#ffffff', 'stroke-opacity': 0.06 }, svg)
+    el('text', { x: x(tk.t), y: height - 8, fill: C.fg1, 'font-size': 10.5, 'text-anchor': 'middle' }, svg).textContent = String(tk.y)
+  }
+  el('text', { x: 12, y: mt + H / 2, fill: C.fg1, 'font-size': 10.5, 'text-anchor': 'middle', transform: `rotate(-90 12 ${mt + H / 2})` }, svg).textContent = compact ? 'Drop (m)' : 'Predicted drop in water level (m)'
+  // the samples inside the window, with one neighbour each side so the lines run to the edges (clipped)
+  let ia = 0, ib = n - 1
+  while (ia < n - 1 && s.t[ia + 1] < x0) ia++
+  while (ib > 0 && s.t[ib - 1] > x1) ib--
+  const g = el('g', { 'clip-path': `url(#${clipId})` }, svg)
+  const line = (ser, key, a, b) => { let d = ''; for (let i = a; i <= b; i++) d += `${i === a ? 'M' : 'L'}${x(ser.t[i]).toFixed(1)},${y(ser[key][i]).toFixed(1)} `; return d }
+  let band = line(s, 'p5', ia, ib)
+  for (let i = ib; i >= ia; i--) band += `L${x(s.t[i]).toFixed(1)},${y(s.p95[i]).toFixed(1)} `
+  el('path', { d: band + 'Z', fill: C.accent, 'fill-opacity': 0.18 }, g)
+  el('path', { d: line(s, 'p5', ia, ib), fill: 'none', stroke: C.accent, 'stroke-opacity': 0.6, 'stroke-width': 1, 'stroke-dasharray': '4 3' }, g)
+  el('path', { d: line(s, 'p95', ia, ib), fill: 'none', stroke: C.accent, 'stroke-opacity': 0.6, 'stroke-width': 1, 'stroke-dasharray': '4 3' }, g)
+  for (const c of compare) {
+    if (!c.series || !c.series.n) continue
+    let ca = 0, cb = c.series.n - 1
+    while (ca < cb && c.series.t[ca + 1] < x0) ca++
+    while (cb > 0 && c.series.t[cb - 1] > x1) cb--
+    el('path', { d: line(c.series, 'p50', ca, cb), fill: 'none', stroke: c.color, 'stroke-width': 1.6, 'stroke-linejoin': 'round' }, g)
+  }
+  el('path', { d: line(s, 'p50', ia, ib), fill: 'none', stroke: C.fg, 'stroke-width': 2.5, 'stroke-linejoin': 'round' }, g)
+  // the trigger, Today and the milestones
+  if (trigger <= yMax) {
+    el('line', { x1: ml, x2: ml + W, y1: y(trigger), y2: y(trigger), stroke: C.danger, 'stroke-width': 1.5, 'stroke-dasharray': '6 4', 'stroke-opacity': 0.95 }, svg)
+    el('text', { x: ml + 36, y: y(trigger) - 4, fill: C.danger, 'font-size': 10 }, svg).textContent = `${trigger} m make good trigger`
+  }
+  if (now >= x0 && now <= x1) {
+    el('line', { x1: x(now), x2: x(now), y1: mt, y2: mt + H, stroke: C.fg1, 'stroke-dasharray': '2 3' }, svg)
+    el('text', { x: x(now) - 4, y: mt + 4, fill: C.fg1, 'font-size': 11, 'text-anchor': 'end', transform: `rotate(-90 ${x(now) - 4} ${mt + 4})` }, svg).textContent = 'Today'
+  }
+  const marks = []
+  if (m.cross.p50) marks.push({ t: m.cross.p50.date, v: s.p50[m.cross.p50.i], label: `Crosses ${trigger} m` })
+  if (m.peak && m.peak.value > 0) marks.push({ t: m.peak.last, v: m.peak.value, label: `Largest drop ${m.peak.value} m` })
+  let lastX = -Infinity
+  for (const mk of marks) {
+    if (mk.t < x0 || mk.t > x1) continue
+    const cx = x(mk.t), cy = y(mk.v), below = cx - lastX < 90   // two labels close together: the second goes under its point
+    el('circle', { cx, cy, r: 5, fill: C.bg, stroke: C.fg, 'stroke-width': 2 }, svg)
+    el('text', { x: Math.min(Math.max(cx, ml + 40), ml + W - 40), y: below ? cy + 17 : cy - 9, fill: C.fg, 'font-size': 11, 'text-anchor': 'middle' }, svg).textContent = mk.label
+    lastX = cx
+  }
+  box.appendChild(svg)
+  // hover: snap to the nearest sample in the window, the owner's tooltip rows
+  const tip = document.createElement('div'); tip.className = 'ld-tip'; tip.hidden = true; box.appendChild(tip)
+  const cursor = el('line', { x1: 0, x2: 0, y1: mt, y2: mt + H, stroke: C.fg1, 'stroke-dasharray': '3 3', visibility: 'hidden', 'pointer-events': 'none' }, svg)
+  const nearest = (clientX) => {
+    const r = svg.getBoundingClientRect(), px = (clientX - r.left) / r.width * width
+    const target = x0 + Math.max(0, Math.min(1, (px - ml) / W)) * (x1 - x0)
+    let best = -1, bd = Infinity
+    for (let i = ia; i <= ib; i++) { if (s.t[i] < x0 || s.t[i] > x1) continue; const d = Math.abs(s.t[i] - target); if (d < bd) { bd = d; best = i } }
+    return best
+  }
+  svg.addEventListener('pointermove', (e) => {
+    const i = nearest(e.clientX); if (i < 0) return
+    cursor.setAttribute('x1', x(s.t[i])); cursor.setAttribute('x2', x(s.t[i])); cursor.setAttribute('visibility', 'visible')
+    const d = new Date(s.t[i]), MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+    let html = `<div class="ld-tip-h"><b>${d.getUTCDate()} ${MON[d.getUTCMonth()]} ${d.getUTCFullYear()}</b></div><div>Larger drop (P95) <b>${s.p95[i]} m</b></div><div>Most likely (P50) <b>${s.p50[i]} m</b></div><div>Smaller drop (P5) <b>${s.p5[i]} m</b></div>`
+    for (const c of compare) if (c.series) { let j = 0, jd = Infinity; for (let k = 0; k < c.series.n; k++) { const dd = Math.abs(c.series.t[k] - s.t[i]); if (dd < jd) { jd = dd; j = k } } html += `<div><i style="background:${c.color}"></i>RN ${c.rn} (P50) <b>${c.series.p50[j]} m</b></div>` }
+    if (s.p50[i] >= trigger) html += `<div>Above the ${trigger} m make good trigger</div>`
+    tip.innerHTML = html; tip.hidden = false
+    const r = box.getBoundingClientRect(), left = e.clientX - r.left
+    tip.style.left = `${Math.min(Math.max(0, left + 12), Math.max(0, r.width - tip.offsetWidth - 2))}px`
+  })
+  svg.addEventListener('pointerleave', () => { tip.hidden = true; cursor.setAttribute('visibility', 'hidden') })
+  return box
+}
+const milestonesOf = (s, trigger, now) => milestones(s, trigger, now)
+/** Rasterise an svg (viewBox based, inline presentation) to a PNG Blob on a dark background, at least minWidth wide. */
+export function svgToPng(svg, { background = DD.bg, minWidth = 900, minHeight = 320, scale = 2 } = {}) {
+  return new Promise((resolve, reject) => {
+    const vb = svg.viewBox.baseVal, w = Math.max(minWidth, vb.width * scale), h = Math.max(minHeight, vb.height * (w / vb.width))
+    const clone = svg.cloneNode(true); clone.setAttribute('xmlns', NS); clone.setAttribute('width', w); clone.setAttribute('height', h)
+    const url = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(clone))}`
+    const img = new Image()
+    img.onload = () => {
+      const c = document.createElement('canvas'); c.width = w; c.height = h
+      const ctx = c.getContext('2d'); ctx.fillStyle = background; ctx.fillRect(0, 0, w, h); ctx.drawImage(img, 0, 0, w, h)
+      c.toBlob((b) => b ? resolve(b) : reject(new Error('toBlob failed')), 'image/png')
+    }
+    img.onerror = () => reject(new Error('svg image failed'))
+    img.src = url
+  })
 }
 
 // ---------------------------------------------------------------- LiDAR charts (ui/lidarPanel.js)
