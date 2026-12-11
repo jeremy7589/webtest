@@ -93,6 +93,12 @@ export class StoryEngine extends EventTarget {
     this._arm()
     this.dispatchEvent(new CustomEvent('chapter', { detail: { index: i, chapter: c } }))
   }
+  /** Build the current chapter's figure if it is still empty (data that arrives after the chapter opened, like the bore series). */
+  refreshFigure() {
+    const c = this.chapters[this.i], E = this.els
+    if (!c || !c.figure || !E.figure || E.figure.childElementCount) return
+    try { const f = c.figure(this.app); if (f) E.figure.appendChild(f) } catch (e) { console.error('figure failed', c.id, e) }
+  }
 
   // --- auto-advance / kiosk idle --------------------------------------------
   setAuto(on) { this.autoAdvance = on; if (this.els.auto) { this.els.auto.classList.toggle('active', on); this.els.auto.setAttribute('aria-pressed', on) } this._arm() }

@@ -69,20 +69,29 @@ export async function loadOverlays(base, onProgress) {
   return { ...ovRes, lookups, contours: ovRes.contours || [], points }
 }
 
+/**
+ * Predicted drawdown per affected bore. Pack v2 keeps every model sample (555 shared dates, 1995-01-31 to 2999-12-31,
+ * whole metres); a v1 pack (annual step hold, metres x10) is read as year end samples so an older data folder still works.
+ */
 export async function loadBoreSeries(base) {
   const gz = await fetchWithProgress(`${base}/overlays/borets.bin.gz`)
   const { header, arrays } = parseGeo3(gz)
-  const n = header.count, ny = header.year1 - header.year0 + 1
-  const rn = arrays.rn.data, index = new Map()
+  const n = header.count, rn = arrays.rn.data, index = new Map()
   for (let i = 0; i < n; i++) index.set(rn[i], i)
   const get = (name) => arrays[name].data
+  const v2 = header.version === 2
+  const ns = v2 ? header.samples : header.year1 - header.year0 + 1
+  // shared sample times in ms since the epoch (a v1 year y reads as 31 December of y)
+  const t = new Float64Array(ns)
+  for (let j = 0; j < ns; j++) t[j] = v2 ? get('days')[j] * 86400000 : Date.UTC(header.year0 + j, 11, 31)
+  const scale = v2 ? 1 : 0.1
   return {
-    year0: header.year0, year1: header.year1, ny, n, index, rn, layer: get('layer'), maxP50: get('maxP50'), year5: get('year5'),
-    /** Series for a registered number: arrays of metres (null where no data). */
+    version: v2 ? 2 : 1, n, ns, t, index, rn, layer: get('layer'), maxP50: get('maxP50'), year5: get('year5'),
+    /** Series for a registered number: { rn, t (shared ms), p5, p50, p95 (metres per sample), n, layer, maxP50, year5 } or null. */
     series(rnValue) {
       const i = index.get(Number(rnValue)); if (i === undefined) return null
-      const pick = (arr) => { const out = new Array(ny); for (let j = 0; j < ny; j++) { const v = arr[i * ny + j]; out[j] = v === -32768 ? null : v / 10 } return out }
-      return { years: Array.from({ length: ny }, (_, j) => header.year0 + j), p5: pick(get('p5')), p50: pick(get('p50')), p95: pick(get('p95')), layer: get('layer')[i], maxP50: get('maxP50')[i], year5: get('year5')[i] || null }
+      const pick = (arr) => { const out = new Float32Array(ns); for (let j = 0; j < ns; j++) { const v = arr[i * ns + j]; out[j] = v === -32768 ? 0 : v * scale } return out }
+      return { rn: rn[i], t, p5: pick(get('p5')), p50: pick(get('p50')), p95: pick(get('p95')), n: ns, layer: get('layer')[i], maxP50: get('maxP50')[i], year5: get('year5')[i] || null }
     },
   }
 }

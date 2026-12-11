@@ -2,7 +2,7 @@
 // and gas tenure, a coal mine, a basin or the Surat CMA. Labels and definitions follow OGIA's own tools (the water
 // data explorer, the bore search tool and the story map scene) so the same facts read the same way here. Depths of
 // water bores are the model's placement of the aquifer, never a construction depth, and the panel says so.
-import { drawdownChart, stackedAreaChart } from './charts.js'
+import { stackedAreaChart } from './charts.js'
 import { TOOLS } from '../story/chapters.js'
 import { byK } from '../data/formations.js'
 import { OP_COLORS, BASIN_COLORS, CAT_COLORS, HOLDER_COLORS } from '../scene/palette.js'
@@ -16,13 +16,6 @@ const DASH_CODES = [8211, 8212]
 const undash = (s) => Array.from(s, (ch) => DASH_CODES.includes(ch.charCodeAt(0)) ? '-' : ch).join('')
 const DASHES = /\s*-\s*/g   // a hyphen (after undash) with the spaces around it becomes " to "
 const WU_STATUS = { EX: 'Existing', AD: 'Abandoned and destroyed', AU: 'Abandoned but usable', CF: 'Could not be found', PR: 'Proposed', LR: 'Lapsed' }
-/** OGIA's confirmed plain language for the register's impact status (the bore search tool's verdict table). */
-const IMPACT_SENTENCES = {
-  'Impacts predicted (<2029)': 'OGIA\'s model predicts that CSG water extraction is likely to lower the water level in this bore by more than 5 metres before 2029.',
-  'Impacts predicted (longterm)': 'OGIA\'s model predicts that CSG water extraction is likely to lower the water level in this bore by more than 5 metres, but only after 2029.',
-  'Bore under review': 'OGIA is currently reviewing the assessment for this bore. The figures shown are provisional.',
-  'No impact predicted': 'OGIA\'s model does not predict a CSG related drop of 5 metres or more in this bore at any time.',
-}
 
 /** OGIA's attribute strings with their tabs, doubled spaces and dashes tidied (the copy rule allows no dashes). */
 export function tidy(s) {
@@ -57,8 +50,8 @@ export class BorePanel {
   show(cls = '') { this.root.className = `bore-panel${cls ? ` ${cls}` : ''}`; this.root.hidden = false; this.root.scrollTop = 0; document.body.classList.add('has-detail') }
   /** A caller's own content (the nearby list): header, class and an empty body to fill. Returns the body element. */
   open({ title, sub = '', colour = '#ffd166', cls = '' }) { this._head(title, colour, sub); this.body.innerHTML = ''; this.show(cls); return this.body }
-  /** A flag row at the top of the body (the "Hidden by the current map filter" chip and its button); one at a time. */
-  flag(html) { this.clearFlag(); const d = document.createElement('div'); d.className = 'bp-flag'; d.innerHTML = html; this.body.prepend(d); return d }
+  /** A flag row at the top of the body, or in the card's .bp-flagslot when it has one (the "Hidden by the current map filter" chip and its button); one at a time. */
+  flag(html) { this.clearFlag(); const d = document.createElement('div'); d.className = 'bp-flag'; d.innerHTML = html; (this.body.querySelector('.bp-flagslot') || this.body).prepend(d); return d }
   clearFlag() { const f = this.body.querySelector('.bp-flag'); if (f) f.remove() }
   /** One line of plain text above the card's content (a search that landed on the water use set says so). */
   note(text) { const p = document.createElement('p'); p.className = 'bp-note bp-flagnote'; p.textContent = text; this.body.prepend(p); return p }
@@ -95,31 +88,14 @@ export class BorePanel {
   }
 
   // --- points ----------------------------------------------------------------------
+  /** A registered bore: the answer card (ui/boreCard.js); a short factual card when that module is unavailable. */
   showRegister(i) {
+    if (this.app.boreCard) { this.app.boreCard.show(i); return }
     const D = this.app.data, P = D.points.reg, L = D.lookups
     if (!(i >= 0 && i < P.rn.length)) return
-    const rn = P.rn[i], cat = L.cat[P.cat[i]], impact = L.impact[P.impact[i]], mga = L.mga[P.mga[i]], purpose = L.purpose[P.purpose[i]], status = L.boreStatus[P.status[i]], form = L.regFormations[P.form[i]] || 'formation not recorded', conf = L.confidence[P.conf[i]]
-    const layer = this._layerText(P, i)
+    const rn = P.rn[i], cat = L.cat[P.cat[i]], form = L.regFormations[P.form[i]] || 'formation not recorded', layer = this._layerText(P, i)
     this._head(`Bore RN ${rn}`, CAT_COLORS[(P.u21 || P.cat)[i]] || '#7b8794', CAT_LABELS[cat] || cat)
-    const rows = [
-      ['Water comes from', `${esc(form)}${conf && conf !== 'None' && conf !== 'null' ? ` <small>(${conf.toLowerCase()} confidence)</small>` : ''}${layer ? `<br><small>in the model: ${esc(layer)}</small>` : ''}`],
-      ['Bore purpose', purpose && purpose !== 'not specified' ? esc(purpose) : 'not specified'],
-      ['Bore status', status && status !== 'None' ? esc(status) : 'not recorded'],
-      ['Drilled', P.drilled[i] ? String(P.drilled[i]) : 'not recorded'],
-      ['UWIR 2025 impact status', esc(impact)],
-      ['Listed as', esc(cat)],
-      ['Make good agreement', mga && mga !== 'None' && mga !== 'null' ? esc(mga) : 'not applicable'],
-    ]
-    if (P.iaa[i] || P.laa[i]) rows.push(['Predicted drop', `${(P.iaa[i] / 100).toFixed(1)} m within 3 years · ${(P.laa[i] / 100).toFixed(1)} m long term`])
-    rows.push(['Drawn depth', this._depthNote('reg', i, form, layer)])
-    this.body.innerHTML = kv(rows)
-    if (IMPACT_SENTENCES[impact]) this._p(`${IMPACT_SENTENCES[impact]} This is OGIA's model prediction, not a determination of make good obligations.`, 'bp-note')
-    const s = this.app.boreSeries && this.app.boreSeries.series(rn)
-    if (s) {
-      this._h4('Predicted drop in water level')
-      this.body.appendChild(drawdownChart({ series: s }))
-      this._p(`Most likely path (P50) with the range of OGIA model runs (P5 to P95), model layer ${s.layer}.${s.year5 ? ` The five metre trigger is first crossed around ${s.year5}.` : ''}`, 'hint')
-    }
+    this.body.innerHTML = kv([['Water comes from', esc(form)], ['UWIR 2025 impact status', esc(L.impact[P.impact[i]])], ['Listed as', esc(cat)], ['Drawn depth', this._depthNote('reg', i, form, layer)]])
     this._links([['Nearby bores', null, () => this.app.boreSearch && this.app.boreSearch.nearbyAt(i)], ['Open in the OGIA Bore Search Tool', `${TOOLS.bore}#rn=${rn}`], ['Bore report (PDF)', QLD_BORE(rn)]])
     this.show('register')
   }

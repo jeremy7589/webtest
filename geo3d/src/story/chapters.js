@@ -156,7 +156,7 @@ export const CHAPTERS = [
   {
     id: 'bores', kicker: 'Chapter 10', title: 'Bores that need care',
     body: `<p class="lead">OGIA's model predicts that 744 water bores will drop more than the trigger: five metres in rock, two in alluvium.</p><p>77 of them within three years. Each is listed by its registered number; the responsible gas company must assess it and, if needed, <b>make good</b>: deepen it, replace it or supply water another way. Of 350 bores listed earlier, <b>212</b> have finalised agreements.</p><p>Click a highlighted bore for its predicted drop. Each is drawn to the aquifer it draws from, as the model places it; the gas wells sit faded behind.</p>`,
-    figure: (app) => { const s = app.boreSeries && app.boreSeries.series(app.exampleBoreRN()); return s ? drawdownChart({ series: s }) : null },
+    figure: (app) => { const s = app.boreSeries && app.boreSeries.series(app.exampleBoreRN()); return s ? drawdownChart({ series: s, compact: true, width: 460, height: 180 }) : null },
     stats: [{ value: 744, label: 'bores predicted to be affected' }, { value: 77, label: 'within three years' }],
     key: [{ color: CAT_COLORS[3], label: 'affected within three years' }, { color: CAT_COLORS[2], label: 'affected long term' }, { color: CAT_COLORS[1], label: 'listed by earlier reports' }, { color: '#e8edf5', label: 'IAA (solid) and LAA (dashed) impact areas', shape: 'line' }, { color: 'rgba(25,179,166,0.45)', label: 'gas well, faded' }],
     state: S({ model: 'off', surface: true, overlays: { cma: true, towns: true, reg: true, csg: true, contours: true }, d3: ['reg'], regAffectedOnly: true, csgStyle: 'basin', pointOpacity: { csg: 0.3 } }), camera: { preset: 'affected' }, duration: 28,

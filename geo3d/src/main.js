@@ -25,6 +25,7 @@ import { LidarPanel } from './ui/lidarPanel.js'
 import { toast } from './ui/util.js'
 import { setTowns } from './ui/geocode.js'
 import { BoreSearch } from './ui/boreSearch.js'
+import { BoreCard } from './ui/boreCard.js'
 
 const $ = (s) => document.querySelector(s)
 const $$ = (s) => [...document.querySelectorAll(s)]
@@ -52,6 +53,7 @@ class App {
     this.dataPanel = new DataPanel({ root: $('[data-pane="data"]'), legendEl: $('#legend'), app: this, layerPanel: this.panel })
     // the bore search card, the register categories and the impact areas (D13); init() once the data is in
     try { this.boreSearch = new BoreSearch({ app: this }) } catch (e) { console.error('bore search failed', e); this.boreSearch = null }
+    try { this.boreCard = new BoreCard({ app: this }) } catch (e) { console.error('bore card failed', e); this.boreCard = null }
     this.timeline = null
     // how a point set is drawn when its row is turned on by hand: the CSG wells as columns, the 30,000 bore sets flat
     this.pref3D = { csg: true, wu: false, reg: false }
@@ -97,7 +99,7 @@ class App {
       // the packed OGIA towns answer the place search first (ui/geocode.js)
       setTowns(this.data.towns.map(t => { const [lon, lat] = toLonLat(t.x * 1000 + this.model.cx, t.y * 1000 + this.model.cy); return { name: t.name, lon, lat } }))
       if (this.boreSearch) { try { this.boreSearch.init() } catch (e) { console.error('bore search init failed', e) } }
-      loadBoreSeries(DATA_BASE).then(s => { this.boreSeries = s }).catch(e => console.warn('bore series failed', e))
+      loadBoreSeries(DATA_BASE).then(s => { this.boreSeries = s; if (this.story && this.story.refreshFigure) this.story.refreshFigure() }).catch(e => console.warn('bore series failed', e))
     } catch (e) { console.error('overlays failed', e); status.textContent = 'OGIA layers unavailable, continuing with the model' }
     // LiDAR (D10): the drape, live patches and samplers; its products load on first use through app.lidar.ready()
     this.lidar = new LidarLayer({ model: this.model, viewer: this.viewer, context: this.context, overlays: this.overlays, dataBase: DATA_BASE, maxTexture: isMobile ? 2048 : 4096, lruMax: isMobile ? 300 : 600 })
@@ -139,7 +141,7 @@ class App {
       if (urlMode.rn) {
         // a bare bore link shows the ground with the bore on it (model off, surface on, as in the bores chapter) unless the address sets the view
         if (!urlMode.hadView) this.setModelState('off')
-        this._rnFromUrl = urlMode.rn; if (!this.selectRN(urlMode.rn)) this._toast(`No bore with RN ${urlMode.rn} in the register or the water use set`)
+        this._rnFromUrl = urlMode.rn; if (!this.selectRN(urlMode.rn)) this._toast(`No bore with RN ${urlMode.rn} in the register or the water use set`); else if (this.boreCard) this.boreCard.resumeUrl()   // cmp=
       }
       else if (urlMode.near && this.boreSearch) {
         // a shared nearby search (near=lat,lng,km): the list and the ring, framed from above unless the address sets the camera
@@ -383,6 +385,7 @@ class App {
 
   // ---------------------------------------------------------------- state API
   reset() {
+    if (this.boreCard) this.boreCard.reset()
     this.model.setAllVisible(true); for (const L of this.model.layers.values()) if (L.opacity !== 1) this.model.setOpacity(L.k, 1)
     this.setMode('formation'); this.setContour(0); this.setExplode(0); this.setExaggeration(12)
     if (this.draw.active) this.draw.stop()
@@ -528,8 +531,10 @@ class App {
     if (this.appMode !== 'explore') this.enterExplore(false, { profile: 'none' })
     if (!ov.visible[key]) this.setOverlay(key, true)
     const x = P.x[i], y = P.y[i]
-    // the selected bore is never hidden by the category filter (the card carries "Hidden by the current map filter" instead)
-    this.cameraClear({ x, y, z: this._groundZ(x, y), dist: 12, el: 45 })
+    // the selected bore is never hidden by the category filter (the card carries "Hidden by the current map filter" instead);
+    // a bore with a prediction timeseries opens its chart, so the card is 640 px wide and the flight keeps clear of it
+    const wide = key === 'reg' && this.boreCard && this.boreCard.willOpenChart(i)
+    this.cameraClear({ x, y, z: this._groundZ(x, y), dist: 12, el: 45, cardW: wide ? 640 : 400 })
     this._openPoint({ key, index: i })
     // the water use set is searched second (same RN space): a bore found only there opens its water use record, and the card says so
     if (key === 'wu' && from !== 'click') this.borePanel.note(`RN ${n} is not in OGIA's Surat CMA bore register, so no UWIR 2025 assessment is shown; this is its water use record.`)
@@ -548,7 +553,7 @@ class App {
     if (isMobile) lift = Math.min(0.5, 0.3 * 2 * t / Math.max(0.25, Math.sin(el * Math.PI / 180)))
     else {
       const panel = $('#panel'), left = panel && !panel.classList.contains('collapsed') ? panel.getBoundingClientRect().right : 0
-      const right = W - 16 - Math.min(400, W - 32)
+      const right = W - 16 - Math.min(opts.cardW || 400, W - 32)
       const fx = ((left + right) / 2 - W / 2) / W
       shift = Math.max(-0.4, Math.min(0.4, fx * 2 * t * (W / H) / Math.max(0.25, Math.cos(el * Math.PI / 180))))
     }
@@ -740,7 +745,14 @@ class App {
     if (open) this._togglePanel(true)
   }
   _togglePanel(open) { $('#panel').classList.toggle('collapsed', !open); $('#panel-open').hidden = open; $('#panel-collapse').setAttribute('aria-expanded', open); document.body.classList.toggle('sheet-open', !!open) }
-  _help(open) { const d = $('#help'); if (open) { this._updateStats(); if (!d.open) d.showModal() } else if (d.open) d.close() }
+  _help(open) { const d = $('#help'); if (open) { this._updateStats(); this._helpExtras(); if (!d.open) d.showModal() } else if (d.open) d.close() }
+  /** The bore search tool's help copy (Find a bore steps, About the data, the glossary), filled once from the card module. */
+  _helpExtras() {
+    if (this._helpDone || !this.boreCard) return
+    this._helpDone = true
+    const s = $('#help-steps'), a = $('#help-about'), g = $('#help-glossary')
+    if (s) s.innerHTML = this.boreCard.helpStepsHtml(); if (a) a.innerHTML = this.boreCard.helpAboutHtml(); if (g) g.innerHTML = this.boreCard.glossaryHtml()
+  }
   _azLabel() { const a = this.section.azimuth; const names = { 0: 'N to S', 45: 'NE to SW', 90: 'E to W', 135: 'NW to SE' }; const near = Object.keys(names).map(Number).find(x => Math.abs(x - a) < 3); $('#az-val').textContent = near !== undefined ? names[near] : `${a}°` }
   _cutControls(mode) { $('#cut-plane-ctls').hidden = !(mode === 'slice' || mode === 'slab'); $('#width-ctl').hidden = mode !== 'slab'; $('#cut-fence-ctls').hidden = mode !== 'fence' }
   _setCut(mode, showTab = true) {
@@ -1074,6 +1086,7 @@ class App {
     if (this.surface) q.set('sf', '1')
     if (this.lidarPanel) this.lidarPanel.stateForUrl(q)   // ld, lf, lq, lm
     if (this.boreSearch) this.boreSearch.stateForUrl(q)   // cat, preset, fm, ct, near
+    if (this.boreCard) this.boreCard.stateForUrl(q)   // cmp
     history.replaceState(null, '', `#${q.toString()}`)
   }
   _applyUrlState() {
@@ -1105,6 +1118,7 @@ class App {
           if (q.get('cs')) this.setPointStyle('csg', q.get('cs')); if (q.get('ws')) this.setPointStyle('wu', q.get('ws')); if (q.get('rs')) this.setPointStyle('reg', q.get('rs'))
           if (q.get('pl') === '1') ov.setShowPlanned(true)
           if (this.boreSearch) { const bs = this.boreSearch.applyUrl(q); if (bs.near) result.near = bs.near }   // cat (and the older ab), preset, fm, ct, near
+          if (this.boreCard) this.boreCard.applyUrl(q)   // cmp, applied once the bore of rn= is open
           if (q.get('sv') === '1') ov.setSizeByVolume(true)
           if (q.get('rd') === '1') ov.setRegByDrilled(true)
           if (q.get('yr')) { const y = Number(q.get('yr')); if (y >= 1995 && y <= 2060) this.setYear(y) }
