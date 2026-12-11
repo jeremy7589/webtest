@@ -91,14 +91,14 @@ export function drawdownChart({ series, ms = null, range = '2100', compare = [],
   if (!series || !series.n) { box.textContent = 'No prediction timeseries.'; return box }
   const s = series, n = s.n
   const m = ms || milestonesOf(s, trigger, now)
-  const ml = compact ? 34 : 46, mr = compact ? 10 : 14, mt = compact ? 12 : 18, mb = compact ? 22 : 28, W = width - ml - mr, H = height - mt - mb
+  const ml = compact ? 34 : 46, mr = 16, mt = compact ? 12 : 18, mb = compact ? 22 : 28, W = width - ml - mr, H = height - mt - mb
   const [x0, x1] = drawdownWindow(range, now)
   let top = 0
   for (let i = 0; i < n; i++) if (s.t[i] >= x0 && s.t[i] <= x1 && s.p95[i] > top) top = s.p95[i]
   for (const c of compare) if (c.series) for (let i = 0; i < c.series.n; i++) if (c.series.t[i] >= x0 && c.series.t[i] <= x1 && c.series.p50[i] > top) top = c.series.p50[i]
   const yMax = Math.max(6, Math.ceil(1.1 * top))
   const x = (t) => ml + (t - x0) / (x1 - x0) * W, y = (v) => mt + v / yMax * H
-  const svg = el('svg', { viewBox: `0 0 ${width} ${height}`, class: 'chart dd-svg', role: 'img', 'aria-label': 'Predicted drop in water level', 'font-family': C.font, 'data-range': range })
+  const svg = el('svg', { viewBox: `0 0 ${width} ${height}`, class: 'dd-svg', role: 'img', 'aria-label': 'Predicted drop in water level', 'font-family': C.font, 'data-range': range })
   const clipId = `ddclip${Math.floor(Math.random() * 1e9)}`
   const defs = el('defs', {}, svg); el('rect', { x: ml, y: mt, width: W, height: H }, el('clipPath', { id: clipId }, defs))
   // shaded past (1990 to today) and the grid
@@ -136,11 +136,12 @@ export function drawdownChart({ series, ms = null, range = '2100', compare = [],
   // the trigger, Today and the milestones
   if (trigger <= yMax) {
     el('line', { x1: ml, x2: ml + W, y1: y(trigger), y2: y(trigger), stroke: C.danger, 'stroke-width': 1.5, 'stroke-dasharray': '6 4', 'stroke-opacity': 0.95 }, svg)
-    el('text', { x: ml + 36, y: y(trigger) - 4, fill: C.danger, 'font-size': 10 }, svg).textContent = `${trigger} m make good trigger`
+    // the label sits at the right end of the line: the crossing milestone usually lands at the left
+    el('text', { x: ml + W - 4, y: y(trigger) - 4, fill: C.danger, 'font-size': 10, 'text-anchor': 'end' }, svg).textContent = `${trigger} m make good trigger`
   }
   if (now >= x0 && now <= x1) {
     el('line', { x1: x(now), x2: x(now), y1: mt, y2: mt + H, stroke: C.fg1, 'stroke-dasharray': '2 3' }, svg)
-    el('text', { x: x(now) - 4, y: mt + 4, fill: C.fg1, 'font-size': 11, 'text-anchor': 'end', transform: `rotate(-90 ${x(now) - 4} ${mt + 4})` }, svg).textContent = 'Today'
+    el('text', { x: x(now) - 4, y: mt + H - 4, fill: C.fg1, 'font-size': 11, transform: `rotate(-90 ${x(now) - 4} ${mt + H - 4})` }, svg).textContent = 'Today'
   }
   const marks = []
   if (m.cross.p50) marks.push({ t: m.cross.p50.date, v: s.p50[m.cross.p50.i], label: `Crosses ${trigger} m` })
@@ -148,7 +149,7 @@ export function drawdownChart({ series, ms = null, range = '2100', compare = [],
   let lastX = -Infinity
   for (const mk of marks) {
     if (mk.t < x0 || mk.t > x1) continue
-    const cx = x(mk.t), cy = y(mk.v), below = cx - lastX < 90   // two labels close together: the second goes under its point
+    const cx = x(mk.t), cy = y(mk.v), below = cx - lastX < 90 || cy - 9 < mt + 9   // close to the last label or the top edge: the label goes under its point
     el('circle', { cx, cy, r: 5, fill: C.bg, stroke: C.fg, 'stroke-width': 2 }, svg)
     el('text', { x: Math.min(Math.max(cx, ml + 40), ml + W - 40), y: below ? cy + 17 : cy - 9, fill: C.fg, 'font-size': 11, 'text-anchor': 'middle' }, svg).textContent = mk.label
     lastX = cx
