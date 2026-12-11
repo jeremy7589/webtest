@@ -34,9 +34,10 @@ export function createSharedUniforms() {
     uLidarOpacity: { value: 1 },
     uDzScale: { value: 0.3 },          // metres of change at full colour
     uDzThreshold: { value: 0.05 },     // metres of change hidden
+    uLidarDzMix: { value: 1 },         // 0..1 fade of the change colours (the chapter 11 entry animation)
   }
 }
-export const LIDAR_UNIFORM_KEYS = ['uLidarHs', 'uLidarDz', 'uLidarHsBounds', 'uLidarDzBounds', 'uLidarMode', 'uLidarOpacity', 'uDzScale', 'uDzThreshold']
+export const LIDAR_UNIFORM_KEYS = ['uLidarHs', 'uLidarDz', 'uLidarHsBounds', 'uLidarDzBounds', 'uLidarMode', 'uLidarOpacity', 'uDzScale', 'uDzThreshold', 'uLidarDzMix']
 
 /**
  * LiDAR drape snippets, applied to the land surface before the overlay fills: the hillshade multiplies the base colour
@@ -44,7 +45,7 @@ export const LIDAR_UNIFORM_KEYS = ['uLidarHs', 'uLidarDz', 'uLidarHsBounds', 'uL
  * (linear values here) through transparent below the threshold.
  */
 export const LIDAR_GLSL = {
-  uniforms: `uniform sampler2D uLidarHs; uniform sampler2D uLidarDz; uniform vec4 uLidarHsBounds; uniform vec4 uLidarDzBounds; uniform float uLidarMode; uniform float uLidarOpacity; uniform float uDzScale; uniform float uDzThreshold;`,
+  uniforms: `uniform sampler2D uLidarHs; uniform sampler2D uLidarDz; uniform vec4 uLidarHsBounds; uniform vec4 uLidarDzBounds; uniform float uLidarMode; uniform float uLidarOpacity; uniform float uDzScale; uniform float uDzThreshold; uniform float uLidarDzMix;`,
   apply: `if (uLidarMode > 0.5) {
           vec2 huv = (vWorldXY - uLidarHsBounds.xy) / (uLidarHsBounds.zw - uLidarHsBounds.xy);
           if (all(greaterThan(huv, vec2(0.0))) && all(lessThan(huv, vec2(1.0)))) {
@@ -58,7 +59,7 @@ export const LIDAR_GLSL = {
                   if (abs(dz) >= uDzThreshold) {
                     float dt = clamp(abs(dz) / uDzScale, 0.0, 1.0);
                     vec3 dc = dz < 0.0 ? vec3(0.410, 0.042, 0.016) : vec3(0.016, 0.106, 0.154);
-                    base = mix(base, dc, uLidarOpacity * lhs.a * (0.25 + 0.75 * pow(dt, 0.7)));
+                    base = mix(base, dc, uLidarDzMix * uLidarOpacity * lhs.a * (0.25 + 0.75 * pow(dt, 0.7)));
                   }
                 }
               }
