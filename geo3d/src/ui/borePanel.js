@@ -49,8 +49,9 @@ export class BorePanel {
     this.body = root.querySelector('.bp-body'); this.title = root.querySelector('.bp-title'); this.sub = root.querySelector('.bp-sub')
     root.querySelector('.bp-close').addEventListener('click', () => this.hide())
   }
-  hide() { this.root.hidden = true; this.app.overlays && this.app.overlays.setSelected(null, -1); document.body.classList.remove('has-detail') }
-  show() { this.root.hidden = false; this.root.scrollTop = 0; document.body.classList.add('has-detail') }
+  hide() { this.root.hidden = true; this.root.className = 'bore-panel'; this.app.overlays && this.app.overlays.setSelected(null, -1); document.body.classList.remove('has-detail') }
+  /** Open the panel; `cls` widens or restyles it for a caller (the LiDAR dock's charts use 'lidar-dock'). */
+  show(cls = '') { this.root.className = `bore-panel${cls ? ` ${cls}` : ''}`; this.root.hidden = false; this.root.scrollTop = 0; document.body.classList.add('has-detail') }
   _head(title, colour, sub) { this.title.textContent = title; this.sub.innerHTML = `<i style="background:${colour}"></i>${sub}` }
   _h4(text) { const h = document.createElement('h4'); h.textContent = text; this.body.appendChild(h) }
   _p(html, cls = 'bp-note') { const p = document.createElement('p'); p.className = cls; p.innerHTML = html; this.body.appendChild(p); return p }

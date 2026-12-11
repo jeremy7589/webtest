@@ -420,11 +420,17 @@ export class LidarLayer extends THREE.EventDispatcher {
     if (scale != null && scale > 0) this.drape.scale = +scale
     if (threshold != null && threshold >= 0) this.drape.threshold = +threshold
     const sh = this.model.shared
-    if (sh.uLidarMode) { sh.uLidarMode.value = DRAPE_MODES.indexOf(m); sh.uLidarOpacity.value = this.drape.opacity; sh.uDzScale.value = this.drape.scale; sh.uDzThreshold.value = this.drape.threshold }
+    if (sh.uLidarMode) { sh.uLidarMode.value = DRAPE_MODES.indexOf(m); sh.uLidarOpacity.value = this.drape.opacity; sh.uDzScale.value = this.drape.scale; sh.uDzThreshold.value = this.drape.threshold; if (sh.uLidarDzMix) sh.uLidarDzMix.value = 1 }
     if (pair != null) this.setPair(pair)
     if (m !== 'off' && !this.isReady) this.ready().catch(e => console.warn('LiDAR products unavailable', e))
     this.viewer.requestRender()
     this.dispatchEvent({ type: 'drape', mode: m, opacity: this.drape.opacity, pair: this.drape.pair })
+  }
+  /** Fade of the change colours only (0 hidden, 1 full), for the chapter entry animation; setDrape puts it back to 1. */
+  setChangeMix(v) {
+    const sh = this.model.shared
+    if (sh.uLidarDzMix) sh.uLidarDzMix.value = clamp(+v || 0, 0, 1)
+    this.viewer.requestRender()
   }
   /** Which change grid drapes: an index into catalog.products.change, or [a, b] capture ids. Loads it on first use. */
   async setPair(pair) {

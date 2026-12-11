@@ -152,7 +152,7 @@ export class GroundDraw extends THREE.EventDispatcher {
     for (const p of shown) {
       const z = this._z(p.x, p.y)
       const dist = cam.position.distanceTo(new THREE.Vector3(p.x, p.y, z * this.parent.getWorldScale(new THREE.Vector3()).z))
-      const r = Math.max(0.12, dist * 0.004)
+      const r = Math.max(0.02, dist * 0.004)   // 40 m across at the least, so a 1 km transect keeps its vertices in proportion
       const m = new THREE.Mesh(new THREE.CircleGeometry(r, 20), this.dotMat); m.position.set(p.x, p.y, z); m.renderOrder = 9
       this.dots.add(m)
     }

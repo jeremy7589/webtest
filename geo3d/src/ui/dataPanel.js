@@ -145,6 +145,8 @@ export class DataPanel {
       const c = this.counts || {}
       key(`Bore register by ${mode === 'purpose' ? 'purpose' : 'category'}`, rows, ov.is3D('reg') ? 'Drawn to the aquifer each bore draws from, as the model places it.' : (ov.regAffectedOnly ? `${fmt(c.regListed)} bores on the UWIR lists of affected bores. Click one for its predicted drop.` : `All ${fmt(c.regTotal)} registered bores.`))
     }
+    // the LiDAR tab's keys (the change drape, QA/QC cells, generated surfaces, the heat map) share the box
+    if (app.lidarPanel) { try { sections.push(...app.lidarPanel.legendSections()) } catch (e) { console.warn('lidar legend failed', e) } }
     if (!sections.length) return false
     this.legendEl.innerHTML = sections.join('')
     return true

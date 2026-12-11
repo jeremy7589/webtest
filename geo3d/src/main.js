@@ -21,6 +21,7 @@ import { FORMATIONS, byK } from './data/formations.js'
 import { rampTexture } from './scene/material.js'
 import { GroundDraw } from './scene/draw.js'
 import { LidarLayer } from './scene/lidar.js'
+import { LidarPanel } from './ui/lidarPanel.js'
 import { toast } from './ui/util.js'
 import { setTowns } from './ui/geocode.js'
 
@@ -60,7 +61,7 @@ class App {
     // model state (D11): 'solid' | 'ghost' | 'off'; the layers that were on before Off, so Solid brings them back
     this.modelState = 'solid'; this._visBeforeOff = null
     this.state = { exag: 12, explode: 0 }
-    this.overlays = null; this.data = null; this.boreSeries = null; this.lidar = null
+    this.overlays = null; this.data = null; this.boreSeries = null; this.lidar = null; this.lidarPanel = null
     this.surface = false
     this.probe.pickGround = (ray) => this._footprintHit(ray)
     // one draw-on-the-ground tool: the fence now, the LiDAR transect and the statistics area in later stages
@@ -96,7 +97,9 @@ class App {
     } catch (e) { console.error('overlays failed', e); status.textContent = 'OGIA layers unavailable, continuing with the model' }
     // LiDAR (D10): the drape, live patches and samplers; its products load on first use through app.lidar.ready()
     this.lidar = new LidarLayer({ model: this.model, viewer: this.viewer, context: this.context, overlays: this.overlays, dataBase: DATA_BASE, maxTexture: isMobile ? 2048 : 4096, lruMax: isMobile ? 300 : 600 })
-    this.lidar.addEventListener('lidar-offline', () => toast('LiDAR tiles are not reachable right now. Sampling shows no data until the connection returns.'))
+    this.lidar.addEventListener('lidar-offline', () => toast('Live LiDAR tiles need an internet connection'))
+    // the LiDAR tab (D10.3): every Explorer tool, wired to the layer above
+    try { this.lidarPanel = new LidarPanel({ root: $('[data-pane="lidar"]'), app: this }) } catch (e) { console.error('lidar tab failed', e); this.lidarPanel = null }
     bar.style.width = '100%'; status.textContent = 'Ready'
     const urlMode = this._applyUrlState()
     this._intro(urlMode)
@@ -190,7 +193,8 @@ class App {
       if (Number.isFinite(p.timeline)) this.setYear(p.timeline)
       this._updateTimeline(); if (this.timeline.available) this._pulse($('#timeline'))
     }
-    // p.advanced (the LiDAR tools) has nothing to open until the LiDAR tab arrives
+    // the LiDAR profile keys (advanced, compare, exag, view, generate) belong to the LiDAR tab (D10.4, D15.7)
+    if (this.lidarPanel && p.tab === 'lidar') this.lidarPanel.applyProfile(p)
     this._focus(p.focus || [])
     this._showHint(c, p)
   }
@@ -204,7 +208,7 @@ class App {
       else if (id === 'cut-plane') el = $('#cut-plane-ctls')
       else if (id === 'probe-on') { const t = $('#tg-probe'); el = t && t.closest('label') }
       else if (['boundaries', 'industry', 'wells', 'display'].includes(id)) el = $(`.dgroup[data-group="${id}"]`)
-      else el = $(`.ditem[data-key="${id}"]`)   // 'drape', 'rn-search' and 'wu-mode' arrive with later stages: nothing to pulse yet
+      else el = $(`.ditem[data-key="${id}"]`)   // 'drape' is the LiDAR tab's drape control; 'rn-search' and 'wu-mode' arrive with later stages
       if (!el) continue
       if (el.classList.contains('ditem') && el.classList.contains('on')) { el.classList.add('expanded'); const b = el.querySelector('.dchev'); if (b) b.setAttribute('aria-expanded', 'true') }
       els.push(el)
@@ -280,6 +284,7 @@ class App {
     this.setSurfaceOpacity(st.surfaceOpacity ?? ((this.overlays && this.overlays.any3D()) || ms === 'ghost' ? 0.5 : 1))
     // lidar (D10.4): { drape: 'off' | 'hillshade' | 'change' | 'both', opacity, pair, footprints, qaqc }; absent clears the LiDAR scene
     if (this.lidar) this.lidar.applyChapterState(st.lidar || null)
+    if (this.lidarPanel) this.lidarPanel.reset()
     this._updateTimeline()
     this._applying = false
     // camera
@@ -307,6 +312,28 @@ class App {
     }
     requestAnimationFrame(tick)
     const cancel = () => { if (!alive) return; alive = false; this.viewer.holdAnimation(false); this.model.setExplode(to) }
+    this._cancelAnim = cancel
+    return cancel
+  }
+  /**
+   * Chapter 11's entry (D10.4): the hillshade fades in over 1.5 s, the change colours arrive after 5 s over 1.5 s, and a
+   * kiosk then drifts slowly closer. Cancelling restores the chapter's final state at once (reduced motion skips it all).
+   */
+  lidarEntry() {
+    const L = this.lidar; if (!L) return null
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return null
+    const final = { opacity: L.drape.opacity, pair: L.drape.pair, scale: L.drape.scale, threshold: L.drape.threshold }
+    let alive = true, raf = 0
+    const timers = []
+    L.setDrape('hillshade', { opacity: 0 }); L.setChangeMix(0)
+    this.viewer.holdAnimation(true)
+    const ease = (t) => 1 - Math.pow(1 - t, 3)
+    const ramp = (ms, step, then) => { const t0 = performance.now(); const tick = () => { if (!alive) return; const t = Math.min(1, (performance.now() - t0) / ms); step(ease(t)); if (t < 1) raf = requestAnimationFrame(tick); else if (then) then() }; raf = requestAnimationFrame(tick) }
+    ramp(1500, (e) => L.setDrape('hillshade', { opacity: final.opacity * e }))
+    timers.push(setTimeout(() => { if (!alive) return; L.setDrape('both', { opacity: final.opacity }); L.setChangeMix(0); ramp(1500, (e) => L.setChangeMix(e), () => { L.setChangeMix(1) }) }, 5000))
+    if (this.kiosk) timers.push(setTimeout(() => { if (!alive) return; const ctl = this.viewer.controls, prev = ctl.smoothTime; ctl.smoothTime = 6; ctl.dolly(ctl.distance * 0.35, true); timers.push(setTimeout(() => { ctl.smoothTime = prev }, 8000)) }, 9000))
+    timers.push(setTimeout(() => { if (alive) this.viewer.holdAnimation(false) }, 7000))
+    const cancel = () => { if (!alive) return; alive = false; cancelAnimationFrame(raf); for (const t of timers) clearTimeout(t); this.viewer.holdAnimation(false); L.setDrape('both', final); L.setChangeMix(1) }
     this._cancelAnim = cancel
     return cancel
   }
@@ -351,6 +378,7 @@ class App {
     this.probe.clear(); this.setProbe(false); this.setModelState('solid')
     this.setSurface(false)
     if (this.lidar) this.lidar.reset()
+    if (this.lidarPanel) this.lidarPanel.reset()
     if (this.overlays) {
       const ov = this.overlays
       ov.setMany({ cma: true, towns: true, tenures: false, mines: false, mineLabels: false, basins: false, rivers: false, highways: false, csg: false, wu: false, reg: false })
@@ -362,7 +390,7 @@ class App {
     this.setSurfaceOpacity(1)
     this._updateTimeline()
   }
-  setExaggeration(e) { this.state.exag = e; this.model.setExaggeration(e); $('#exag').value = e; $('#exag-val').textContent = `${e}×`; $('#exag-badge').textContent = `${e}× vertical`; this.viewer.requestRender() }
+  setExaggeration(e) { this.state.exag = e; this.model.setExaggeration(e); $('#exag').value = e; $('#exag-val').textContent = `${e}×`; $('#exag-badge').textContent = `${e}× vertical`; if (this.lidarPanel) this.lidarPanel.syncExag(); this.viewer.requestRender() }
   setExplode(km) { this.state.explode = km; this.model.setExplode(km); $('#explode').value = km; $('#explode-val').textContent = `${km} km`; this.viewer.requestRender() }
   setMode(mode, range) {
     if (mode === 0 || mode === '0') mode = 'formation'
@@ -564,6 +592,11 @@ class App {
       case 'subsidence': return this.cameraTo({ place: 'cecilplains', dist: isMobile ? 220 : 150, az: 215, el: isMobile ? 40 : 30, shift: isMobile ? 0 : 0.15, lift: isMobile ? 0.3 : 0, transition })
       case 'condamine': return this.cameraTo({ place: 'dalby', dist: 190, az: 150, el: 40, transition })
       case 'condamine-low': return this.cameraTo({ place: 'cecilplains', dist: 120, az: 200, el: 24, transition })
+      case 'condamine-lidar': {   // the whole LiDAR frame from the south east at about 25 degrees (chapter 11)
+        const hs = this.lidar && this.lidar.catalog && this.lidar.catalog.products.hillshade, b = (hs && hs.bounds) || [65.21657, -190.34231, 161.56857, -83.46231]
+        const x = (b[0] + b[2]) / 2, y = (b[1] + b[3]) / 2, span = Math.max(b[2] - b[0], b[3] - b[1])
+        return this.cameraTo({ x, y, z: this._groundZ(x, y), dist: span * (isMobile ? 2.4 : 1.75), az: 135, el: isMobile ? 32 : 25, shift: isMobile ? 0 : 0.18, lift: isMobile ? 0.3 : 0, transition })
+      }
       case 'trough': { const [x, y] = [771000, 7120500]; const tx = (x - this.model.cx) / 1000, ty = (y - this.model.cy) / 1000; return look(tx + 120, ty - 260, 150, tx, ty, -3 * this.model.exag) }
       case 'trough-cut': { const [x, y] = [771000, 7120500]; const tx = (x - this.model.cx) / 1000, ty = (y - this.model.cy) / 1000; return look(tx + 60, ty - 330, 120, tx, ty, -3.5 * this.model.exag) }
     }
@@ -651,6 +684,7 @@ class App {
       const hitPt = this._pickPoint(ctx, isMobile ? 18 : 10)
       if (hitPt) { this._openPoint(hitPt); return }
       if (this.probe.enabled) return   // the probe tool owns this click
+      if (ctx.g && ctx.g.kind === 'qaqc' && ctx.g.lidar) { this._openQaqc(ctx.g.lidar); return }
       const poly = this._pickPolygon(ctx)
       if (poly) this._openPolygon(poly)
     })
@@ -660,6 +694,8 @@ class App {
   _showTab(name, open = true) {
     if (!$(`.tab[data-tab="${name}"]`)) name = 'data'
     $$('.tab').forEach(t => { const on = t.dataset.tab === name; t.classList.toggle('active', on); t.setAttribute('aria-selected', on) }); $$('.tabpane').forEach(p => p.classList.toggle('active', p.dataset.pane === name))
+    if (this.lidarPanel) this.lidarPanel.setActive(name === 'lidar')
+    const tab = $(`.tab[data-tab="${name}"]`); if (tab && tab.scrollIntoView) tab.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     if (open) this._togglePanel(true)
   }
   _togglePanel(open) { $('#panel').classList.toggle('collapsed', !open); $('#panel-open').hidden = open; $('#panel-collapse').setAttribute('aria-expanded', open); document.body.classList.toggle('sheet-open', !!open) }
@@ -764,6 +800,18 @@ class App {
     else this.borePanel.showCsg(hit.index)
   }
   _openPolygon(hit) { this._rnSel = null; this.overlays.setSelected(null, -1); this.borePanel.showPolygon(hit) }
+  /** A LiDAR QA/QC cell: OGIA's dataset name and note verbatim, with the readme. */
+  _openQaqc(hit) {
+    const c = hit.cell, bp = this.borePanel, cat = this.lidar.catalog
+    this._rnSel = null; if (this.overlays) this.overlays.setSelected(null, -1)
+    bp.body.innerHTML = ''
+    bp._head('LiDAR QA/QC note', 'rgb(160,82,70)', `${tidy(c.dataset)} · ${c.kind === 'step' ? 'elevation step' : 'accuracy note'}`)
+    bp._p(tidy(c.note), 'bp-lead')
+    const x = (c.x0 + c.x1) / 2 * 1000 + this.model.cx, y = (c.y0 + c.y1) / 2 * 1000 + this.model.cy
+    bp._p(`1 km cell centred on E ${fmt(x)} N ${fmt(y)} (MGA zone 55). OGIA flags steps and accuracy limits it found while checking each capture; treat elevation differences inside the cell with care.`)
+    bp._links([['LiDAR readme (PDF)', cat && cat.readme ? cat.readme : 'https://www.dlgwv.qld.gov.au/__data/assets/pdf_file/0003/1713837/lidar-tool-readme.pdf']])
+    bp.show()
+  }
   _pointLabel(hit) {
     const D = this.data, L = D.lookups, i = hit.index, color = `#${this.overlays.colourFn(hit.key)(i).getHexString()}`
     if (hit.key === 'reg') { const P = D.points.reg; const cat = L.cat[P.cat[i]]; return { color, title: `Bore RN ${P.rn[i]}`, sub: `${L.regFormations[P.form[i]] || 'formation not recorded'} · ${CAT_LABELS[cat] || cat}` } }
@@ -821,10 +869,15 @@ class App {
       const pt = this._pickPoint(ctx, 9)
       if (pt) { clearK(); place(e, named(this._pointLabel(pt))); canvas.style.cursor = 'pointer'; return }
       const poly = this.probe.enabled ? null : this._pickPolygon(ctx, true)
-      canvas.style.cursor = poly ? 'pointer' : ''
+      canvas.style.cursor = poly || (g && g.kind === 'qaqc') ? 'pointer' : ''
+      // the LiDAR line (D10.3 item 6): the patch height, or the 64 m elevation and change inside the frame, while the tab is active or the drape is on
+      const ld = g && this.lidarPanel ? this.lidarPanel.hoverLine(g) : null
+      const ldLine = ld ? `<small class="sub ldl">${ld.html}</small>` : ''
       if (!g || g.kind !== 'model') {
         clearK()
-        if (poly) place(e, named(this._polygonLabel(poly))); else chip.hidden = true
+        if (poly) place(e, named(this._polygonLabel(poly)) + ldLine)
+        else if (ld) place(e, `<i style="background:${ld.color}"></i><span><small class="ldl">${ld.html}</small></span>`)
+        else chip.hidden = true
         if (g && !this._timelapsing && !this.draw.active) this._readoutAt(g.point)
         return
       }
@@ -836,7 +889,8 @@ class App {
       const depth = col && Number.isFinite(col.ground) ? col.ground - localZ : NaN
       const Lc = col && col.layers.find(l => l.k === g.k)
       const under = poly ? `<small class="sub">${this._polygonLabel(poly).title}</small>` : ''
-      place(e, `<i style="background:${this.model.layerColor(g.k)}"></i><span>${f.k} · ${f.name}${under}</span><small>${fmt(localZ)} m AHD${Number.isFinite(depth) && depth > 1 ? ` · ${fmt(depth)} m deep` : ''}${Lc && Lc.active ? ` · ${fmt(Lc.thick)} m thick` : ''}</small>`)
+      const onGround = !(Number.isFinite(depth) && depth > 1)   // the land surface of the model carries the LiDAR line too
+      place(e, `<i style="background:${this.model.layerColor(g.k)}"></i><span>${f.k} · ${f.name}${under}${onGround ? ldLine : ''}</span><small>${fmt(localZ)} m AHD${Number.isFinite(depth) && depth > 1 ? ` · ${fmt(depth)} m deep` : ''}${Lc && Lc.active ? ` · ${fmt(Lc.thick)} m thick` : ''}</small>`)
       if (!this._timelapsing && !this.draw.active) this._readoutAt(g.point)
     })
     canvas.addEventListener('pointerleave', () => { chip.hidden = true; canvas.style.cursor = ''; clearK() })
@@ -866,6 +920,11 @@ class App {
       if (this.appMode === 'story') return   // the story engine owns the arrows and space
       const tl = this.timeline && this.timeline.available ? this.timeline : null
       if (k === ' ' && tl && e.target.tagName !== 'BUTTON') { tl.toggle(); e.preventDefault(); return }
+      // the LiDAR tab's keys (D10.3 item 7), only while it is the active tab: N a new transect, I read a point
+      if (this.lidarPanel && this.lidarPanel.active && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        if (k === 'n') { this.lidarPanel.startTool('transect'); e.preventDefault(); return }
+        if (k === 'i') { this.lidarPanel.startTool('inspect'); e.preventDefault(); return }
+      }
       if (/^[1-6]$/.test(k)) this.preset(presets[Number(k) - 1])
       else if (k === 's') this._setCut(this.section.mode === 'slice' ? 'off' : 'slice')
       else if (k === 'b') this._setCut(this.section.mode === 'slab' ? 'off' : 'slab')
@@ -970,6 +1029,7 @@ class App {
       if (ov.columns.regByDrilled) q.set('rd', '1')
     }
     if (this.surface) q.set('sf', '1')
+    if (this.lidarPanel) this.lidarPanel.stateForUrl(q)   // ld, lf, lq, lm
     history.replaceState(null, '', `#${q.toString()}`)
   }
   _applyUrlState() {
@@ -991,6 +1051,7 @@ class App {
         if (q.get('c')) { const v = q.get('c').split(',').map(Number); this.viewer.controls.setLookAt(v[0], v[1], v[2], v[3], v[4], v[5], false); this._urlHadCamera = true }
         if (q.get('p')) { const [x, y] = q.get('p').split(',').map(Number); setTimeout(() => this.probe.probeXY(x, y), 50) }
         if (q.get('sf') === '1') this.setSurface(true)
+        if (this.lidarPanel) this.lidarPanel.applyUrl(q)
         if (this.overlays) {
           const ov = this.overlays, list = (key) => (q.get(key) || '').split('.').filter(k => k in ov.visible)
           const on = {}; for (const k of list('o')) on[k] = true; if (on.mines) on.mineLabels = true; ov.setMany(on)

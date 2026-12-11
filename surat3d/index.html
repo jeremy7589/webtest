@@ -10,12 +10,12 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=IBM+Plex+Mono:wght@400;500&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23101827'/%3E%3Cpath d='M4 12c6-4 10 2 16-1s8-2 8 0v5c-6 2-10-3-16 0s-8 3-8 1z' fill='%23f2d335'/%3E%3Cpath d='M4 19c6-3 10 2 16-1s8-2 8 0v4H4z' fill='%232bb5b4'/%3E%3Cpath d='M4 23c6-2 10 2 16-1s8-1 8 1v5H4z' fill='%23d9546b'/%3E%3C/svg%3E" />
-  <script type="module" crossorigin src="./assets/index-1SJ-53jl.js"></script>
+  <script type="module" crossorigin src="./assets/index-9PBu3FP9.js"></script>
   <link rel="modulepreload" crossorigin href="./assets/rolldown-runtime-XKyaHtl9.js">
   <link rel="modulepreload" crossorigin href="./assets/bvh-T63Y1C9l.js">
   <link rel="modulepreload" crossorigin href="./assets/three-CVGf2kIl.js">
   <link rel="modulepreload" crossorigin href="./assets/post-BQjK9djr.js">
-  <link rel="stylesheet" crossorigin href="./assets/index-CsTfCb8s.css">
+  <link rel="stylesheet" crossorigin href="./assets/index-B1aFkisX.css">
 </head>
 <body>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -64,6 +64,7 @@
       <div class="tabs" role="tablist">
         <button class="tab active" data-tab="layers" role="tab" aria-selected="true">Layers</button>
         <button class="tab" data-tab="data" role="tab" aria-selected="false">Data</button>
+        <button class="tab" data-tab="lidar" role="tab" aria-selected="false">LiDAR</button>
         <button class="tab" data-tab="view" role="tab" aria-selected="false">View</button>
         <button class="tab" data-tab="cut" role="tab" aria-selected="false">Cut</button>
         <button class="tab" data-tab="probe" role="tab" aria-selected="false">Probe</button>
@@ -234,6 +235,9 @@
         <div id="probe-out" class="probe-out"><div class="probe-empty">No probe yet.</div></div>
         <div class="row gap"><button class="chip" id="probe-copy" disabled>Copy as CSV</button></div>
       </section>
+
+      <!-- the LiDAR tab (ui/lidarPanel.js builds its controls): drape, captures, surfaces, compare, heat map, transect, point, measure, search -->
+      <section class="tabpane ld-pane" data-pane="lidar" aria-label="LiDAR"></section>
     </aside>
     <button class="panel-open" id="panel-open" title="Open panel (H)" hidden>›</button>
 
@@ -307,7 +311,7 @@
       <div class="modal-card">
         <h3 id="help-title">Surat Underground</h3>
         <p>A story and a 3D explorer built on the Office of Groundwater Impact Assessment (OGIA) 2017 regional geological model of the Surat Cumulative Management Area (Rev2B, exported from Petrel; 1836 × 2598 × 21 cells at 250 m, decimated to 1 km and 2 km for the web) and on OGIA's public web layers behind the Surat CMA story map and the Underground Water Impact Report 2025.</p>
-        <p><b>Story</b> walks through thirteen chapters; each one sets up a view you can take over at any time with <em>Explore this view</em>. Explore then opens on the tab that chapter uses, with a hint at the top of the panel, and <em>Back to the story</em> (or <kbd>T</kbd>) returns to the same chapter. <b>Explore</b> has the full toolkit: <b>Layers</b> for the formations and the ground surface, <b>Data</b> for OGIA's boundaries, tenures, mines, wells and bores (each well or bore can be drawn as a column to its depth; click any feature for its details), <b>View</b> (including <b>Model</b>: solid, ghost or off, so wells and bores read through or without the formations), <b>Cut</b> and <b>Probe</b>. When wells or bores are on, the <b>timeline</b> at the bottom plays the years from 1995 to 2060: wells arrive when they start producing, planned wells as their tenure starts, and water supply bores show the year they pumped. Add <code>#rn=</code> and a registered number to the address to open a bore. Add <code>#kiosk=1</code> for a self-running public display that returns to the start after three minutes without input.</p>
+        <p><b>Story</b> walks through thirteen chapters; each one sets up a view you can take over at any time with <em>Explore this view</em>. Explore then opens on the tab that chapter uses, with a hint at the top of the panel, and <em>Back to the story</em> (or <kbd>T</kbd>) returns to the same chapter. <b>Explore</b> has the full toolkit: <b>Layers</b> for the formations and the ground surface, <b>Data</b> for OGIA's boundaries, tenures, mines, wells and bores (each well or bore can be drawn as a column to its depth; click any feature for its details), <b>LiDAR</b> for OGIA's eleven 1 m surveys of the Condamine floodplain (a hillshade and change drape on the model, live 1 m surfaces generated where you look, two captures compared with a ghost slider, transects with profiles and change charts, point histories, a heat map of change, measuring and search), <b>View</b> (including <b>Model</b>: solid, ghost or off, so wells and bores read through or without the formations), <b>Cut</b> and <b>Probe</b>. When wells or bores are on, the <b>timeline</b> at the bottom plays the years from 1995 to 2060: wells arrive when they start producing, planned wells as their tenure starts, and water supply bores show the year they pumped. Add <code>#rn=</code> and a registered number to the address to open a bore. Add <code>#kiosk=1</code> for a self-running public display that returns to the start after three minutes without input.</p>
         <table class="keys">
           <tr><td>Drag / scroll</td><td>Orbit, zoom (zoom to cursor), right-drag or two fingers to pan</td></tr>
           <tr><td><kbd>1</kbd> to <kbd>6</kbd></td><td>Camera presets</td></tr>
@@ -315,6 +319,7 @@
           <tr><td><kbd>P</kbd></td><td>Probe mode</td></tr>
           <tr><td><kbd>E</kbd></td><td>Toggle exploded view</td></tr>
           <tr><td><kbd>[</kbd> <kbd>]</kbd></td><td>Vertical exaggeration</td></tr>
+          <tr><td><kbd>N</kbd> <kbd>I</kbd></td><td>LiDAR tab: new transect, read a point (Esc stops drawing or reading)</td></tr>
           <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>Move the section plane, or step the timeline when it has focus</td></tr>
           <tr><td><kbd>Space</kbd></td><td>Play or pause the timeline when it has focus</td></tr>
           <tr><td><kbd>H</kbd></td><td>Hide or show the panel</td></tr>

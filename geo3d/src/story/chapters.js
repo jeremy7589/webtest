@@ -165,12 +165,16 @@ export const CHAPTERS = [
   },
   {
     id: 'subsidence', kicker: 'Chapter 11', title: 'Watching the ground itself',
-    body: `<p class="lead">When a coal seam loses pressure it compacts slightly, and the ground above can settle.</p><p>On the flat irrigated plains of the Condamine even a few centimetres matter, because drainage depends on slope. OGIA expects mostly less than 10 to 15 centimetres over the life of the industry, more than 25 in places, with the sharpest change of slope near the <b>Horrane Fault</b>. About 13.5 centimetres has been measured in the oldest fields beside the plain.</p><p>Since 2021 OGIA has tracked it with repeated <b>LiDAR</b> flights and satellite radar.</p>`,
-    cta: [{ label: 'Open the LiDAR Explorer', href: TOOLS.lidar }],
-    key: KEY_BASIN,
-    state: S({ model: 'off', surface: true, overlays: { cma: true, towns: true, rivers: true, csg: true }, d3: ['csg'], csgStyle: 'basin' }), camera: { preset: 'subsidence' }, duration: 24,
-    explore: { tab: 'lidar', focus: ['drape'], advanced: true, hint: 'Eleven LiDAR surveys of the Condamine floodplain. Generate a 1 m surface where you are looking.' },
-    source: 'UWIR 2025 subsidence assessment; OGIA annual reviews 2022 and 2023; OGIA LiDAR program (2021 to 2026)',
+    body: `<p class="lead">When a coal seam loses pressure it compacts slightly, and the ground above can settle.</p><p>On the flat irrigated plains of the Condamine even a few centimetres matter, because drainage depends on slope. OGIA expects mostly less than 10 to 15 centimetres over the life of the industry, more than 25 in places, with the sharpest change of slope near the <b>Horrane Fault</b>. About 13.5 centimetres has been measured in the oldest fields beside the plain.</p><p>The ground you see here is the <b>May 2026 LiDAR survey</b>, averaged to 32 m cells and laid over the model's surface. The colours show how it differs from the <b>2014-15 survey</b>. Repeat surveys can sit 50 to 100 millimetres apart, so read the patterns, not single points.</p><p>Square patches on the farmland are paddocks that have been worked or levelled since the earlier survey, not ground movement.</p>`,
+    stats: [{ value: 11, label: 'LiDAR surveys' }, { value: 12246, label: 'km² surveyed each flight' }, { value: 135, label: 'mm measured so far' }],
+    cta: [{ label: 'Explore the LiDAR', primary: true, action: (app) => app.enterExplore(true) }, { label: 'Open the LiDAR Explorer', href: `${TOOLS.lidar}#m=adv&s=hs&L=e2026&cmp=e2025,e2026,50` }],
+    key: [{ color: 'rgb(170,60,39)', label: 'Ground lower than in 2014-15', shape: 'sq' }, { color: 'rgb(39,92,109)', label: 'Ground higher', shape: 'sq' }, { color: '#8e9096', label: 'May 2026 LiDAR, 32 m cells', shape: 'sq' }],
+    // the model is off and the ground surface carries the hillshade and change drape (D10.4); the wells stay flat and faded
+    state: S({ model: 'off', surface: true, overlays: { cma: true, towns: true, rivers: true, csg: true }, d3: [], csgStyle: 'basin', pointOpacity: { csg: 0.3 }, lidar: { drape: 'both', opacity: 0.95, pair: 0, scale: 0.3, threshold: 0.05 } }),
+    camera: { preset: 'condamine-lidar', slow: true }, duration: 30,
+    animate: (app) => app.lidarEntry(),
+    explore: { tab: 'lidar', focus: ['drape'], advanced: true, compare: true, exag: 3, view: 'cecilplains', generate: { captures: ['e2025', 'e2026'], size: 4000, style: 'hs' }, hint: 'Eleven LiDAR surveys of the Condamine floodplain. Two 1 m surfaces are being built at Cecil Plains: slide the ghost to compare them, or draw a transect (N).' },
+    source: 'UWIR 2025 subsidence assessment; OGIA public LiDAR services (tiles.arcgis.com), eleven captures 2014 to 2026; OGIA annual reviews 2022 and 2023',
   },
   {
     id: 'aem', kicker: 'Chapter 12', title: 'Under the Condamine',
