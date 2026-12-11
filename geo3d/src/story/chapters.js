@@ -24,7 +24,7 @@ const TOOLS = {
   uwir: 'https://www.ogia.water.qld.gov.au/surat-cma',
 }
 const base = { layers: 'all', palette: 'formation', exag: 12, explode: 0, contour: 0, section: null, model: 'solid', xray: false, terrain: true, grid: false, surface: false,
-  overlays: { cma: true, towns: true, tenures: false, mines: false, mineLabels: false, basins: false, rivers: false, highways: false, csg: false, wu: false, reg: false },
+  overlays: { cma: true, towns: true, tenures: false, mines: false, mineLabels: false, basins: false, rivers: false, highways: false, csg: false, wu: false, reg: false, contours: false },
   d3: [], csgYear: 9999, showPlanned: false, regAffectedOnly: true, probe: null }
 const S = (o) => ({ ...base, ...o, overlays: { ...base.overlays, ...(o.overlays || {}) } })
 
@@ -158,8 +158,8 @@ export const CHAPTERS = [
     body: `<p class="lead">OGIA's model predicts that 744 water bores will drop more than the trigger: five metres in rock, two in alluvium.</p><p>77 of them within three years. Each is listed by its registered number; the responsible gas company must assess it and, if needed, <b>make good</b>: deepen it, replace it or supply water another way. Of 350 bores listed earlier, <b>212</b> have finalised agreements.</p><p>Click a highlighted bore for its predicted drop. Each is drawn to the aquifer it draws from, as the model places it; the gas wells sit faded behind.</p>`,
     figure: (app) => { const s = app.boreSeries && app.boreSeries.series(app.exampleBoreRN()); return s ? drawdownChart({ series: s }) : null },
     stats: [{ value: 744, label: 'bores predicted to be affected' }, { value: 77, label: 'within three years' }],
-    key: [{ color: CAT_COLORS[1], label: 'affected within three years' }, { color: CAT_COLORS[2], label: 'affected long term' }, { color: CAT_COLORS[3], label: 'listed by earlier reports' }, { color: 'rgba(25,179,166,0.45)', label: 'gas well, faded' }],
-    state: S({ model: 'off', surface: true, overlays: { cma: true, towns: true, reg: true, csg: true }, d3: ['reg'], regAffectedOnly: true, csgStyle: 'basin', pointOpacity: { csg: 0.3 } }), camera: { preset: 'affected' }, duration: 28,
+    key: [{ color: CAT_COLORS[3], label: 'affected within three years' }, { color: CAT_COLORS[2], label: 'affected long term' }, { color: CAT_COLORS[1], label: 'listed by earlier reports' }, { color: '#e8edf5', label: 'IAA (solid) and LAA (dashed) impact areas', shape: 'line' }, { color: 'rgba(25,179,166,0.45)', label: 'gas well, faded' }],
+    state: S({ model: 'off', surface: true, overlays: { cma: true, towns: true, reg: true, csg: true, contours: true }, d3: ['reg'], regAffectedOnly: true, csgStyle: 'basin', pointOpacity: { csg: 0.3 } }), camera: { preset: 'affected' }, duration: 28,
     explore: { tab: 'data', focus: ['reg', 'rn-search'], hint: 'Bores with predicted drawdown. Search by RN, or click a bore for its card and chart.' },
     source: 'UWIR 2025; OGIA story map (October 2025); OGIA bore register export (March 2026) and model runs (P5, P50, P95)',
   },
@@ -190,7 +190,7 @@ export const CHAPTERS = [
     body: `<p class="lead">The UWIR 2025 was approved on 11 March 2026 and took effect on 1 May 2026.</p><p>It sets the monitoring: <b>888</b> water level and chemistry points plus about 3,100 complementary sites. It lists <b>51 spring groups</b> and <b>84 watercourse locations</b> where pressure may fall, and the company responsible for each affected bore. Gas production is scheduled to wind down around 2065; the groundwater will take far longer to settle.</p><p>Here are every well planned to 2060 and the bores listed as affected. The story now hands over to you.</p>`,
     stats: [{ value: 888, label: 'monitoring points' }, { value: 51, label: 'spring groups listed' }, { value: 84, label: 'watercourse locations listed' }],
     cta: [{ label: 'Explore the model', primary: true, action: (app) => app.enterExplore() }, { label: 'Bore search tool', href: TOOLS.bore }, { label: 'Water data explorer', href: TOOLS.water }, { label: 'OGIA', href: OGIA }],
-    key: [...KEY_BASIN, KEY_STOPPED, { color: CAT_COLORS[1], label: 'affected bore' }],
+    key: [...KEY_BASIN, KEY_STOPPED, { color: CAT_COLORS[3], label: 'affected bore' }],
     state: S({ model: 'ghost', surface: true, overlays: { cma: true, towns: true, csg: true, reg: true }, d3: ['csg', 'reg'], regAffectedOnly: true, csgStyle: 'basin', year: 2060, showPlanned: true, wellSize: 260 }), camera: { preset: 'next' }, duration: 32,
     explore: { tab: 'data', focus: ['reg', 'csg'], timeline: 2060, hint: 'Planned wells to 2060 and the bores that may be affected.' },
     source: 'OGIA publications; UWIR 2025; Department of Local Government, Water and Volunteers (October 2025)',

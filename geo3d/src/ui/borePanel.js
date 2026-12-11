@@ -49,15 +49,29 @@ export class BorePanel {
     this.body = root.querySelector('.bp-body'); this.title = root.querySelector('.bp-title'); this.sub = root.querySelector('.bp-sub')
     root.querySelector('.bp-close').addEventListener('click', () => this.hide())
   }
-  hide() { this.root.hidden = true; this.root.className = 'bore-panel'; this.app.overlays && this.app.overlays.setSelected(null, -1); document.body.classList.remove('has-detail') }
+  hide() {
+    this.root.hidden = true; this.root.className = 'bore-panel'; this.app.overlays && this.app.overlays.setSelected(null, -1); document.body.classList.remove('has-detail')
+    if (this.app.boreSearch) this.app.boreSearch.clearNearby()   // the nearby ring belongs to the panel
+  }
   /** Open the panel; `cls` widens or restyles it for a caller (the LiDAR dock's charts use 'lidar-dock'). */
   show(cls = '') { this.root.className = `bore-panel${cls ? ` ${cls}` : ''}`; this.root.hidden = false; this.root.scrollTop = 0; document.body.classList.add('has-detail') }
+  /** A caller's own content (the nearby list): header, class and an empty body to fill. Returns the body element. */
+  open({ title, sub = '', colour = '#ffd166', cls = '' }) { this._head(title, colour, sub); this.body.innerHTML = ''; this.show(cls); return this.body }
+  /** A flag row at the top of the body (the "Hidden by the current map filter" chip and its button); one at a time. */
+  flag(html) { this.clearFlag(); const d = document.createElement('div'); d.className = 'bp-flag'; d.innerHTML = html; this.body.prepend(d); return d }
+  clearFlag() { const f = this.body.querySelector('.bp-flag'); if (f) f.remove() }
+  /** One line of plain text above the card's content (a search that landed on the water use set says so). */
+  note(text) { const p = document.createElement('p'); p.className = 'bp-note bp-flagnote'; p.textContent = text; this.body.prepend(p); return p }
   _head(title, colour, sub) { this.title.textContent = title; this.sub.innerHTML = `<i style="background:${colour}"></i>${sub}` }
   _h4(text) { const h = document.createElement('h4'); h.textContent = text; this.body.appendChild(h) }
   _p(html, cls = 'bp-note') { const p = document.createElement('p'); p.className = cls; p.innerHTML = html; this.body.appendChild(p); return p }
+  /** Chips: [label, href] opens a link in a new tab; [label, null, onClick] is an action in the app. */
   _links(items) {
     const d = document.createElement('div'); d.className = 'row gap wrap bp-links'
-    for (const [label, href] of items) { const a = document.createElement('a'); a.className = 'chip'; a.href = href; a.target = '_blank'; a.rel = 'noopener'; a.textContent = label; d.appendChild(a) }
+    for (const [label, href, onClick] of items) {
+      if (onClick) { const b = document.createElement('button'); b.type = 'button'; b.className = 'chip'; b.textContent = label; b.addEventListener('click', onClick); d.appendChild(b); continue }
+      const a = document.createElement('a'); a.className = 'chip'; a.href = href; a.target = '_blank'; a.rel = 'noopener'; a.textContent = label; d.appendChild(a)
+    }
     this.body.appendChild(d); return d
   }
   /** Model layer name for a water bore (wu or reg arrays carry k and the sub interval code). */
@@ -86,7 +100,7 @@ export class BorePanel {
     if (!(i >= 0 && i < P.rn.length)) return
     const rn = P.rn[i], cat = L.cat[P.cat[i]], impact = L.impact[P.impact[i]], mga = L.mga[P.mga[i]], purpose = L.purpose[P.purpose[i]], status = L.boreStatus[P.status[i]], form = L.regFormations[P.form[i]] || 'formation not recorded', conf = L.confidence[P.conf[i]]
     const layer = this._layerText(P, i)
-    this._head(`Bore RN ${rn}`, CAT_COLORS[P.cat[i]] || '#7b8794', CAT_LABELS[cat] || cat)
+    this._head(`Bore RN ${rn}`, CAT_COLORS[(P.u21 || P.cat)[i]] || '#7b8794', CAT_LABELS[cat] || cat)
     const rows = [
       ['Water comes from', `${esc(form)}${conf && conf !== 'None' && conf !== 'null' ? ` <small>(${conf.toLowerCase()} confidence)</small>` : ''}${layer ? `<br><small>in the model: ${esc(layer)}</small>` : ''}`],
       ['Bore purpose', purpose && purpose !== 'not specified' ? esc(purpose) : 'not specified'],
@@ -106,8 +120,8 @@ export class BorePanel {
       this.body.appendChild(drawdownChart({ series: s }))
       this._p(`Most likely path (P50) with the range of OGIA model runs (P5 to P95), model layer ${s.layer}.${s.year5 ? ` The five metre trigger is first crossed around ${s.year5}.` : ''}`, 'hint')
     }
-    this._links([['Open in the OGIA Bore Search Tool', `${TOOLS.bore}#rn=${rn}`], ['Bore report (PDF)', QLD_BORE(rn)]])
-    this.show()
+    this._links([['Nearby bores', null, () => this.app.boreSearch && this.app.boreSearch.nearbyAt(i)], ['Open in the OGIA Bore Search Tool', `${TOOLS.bore}#rn=${rn}`], ['Bore report (PDF)', QLD_BORE(rn)]])
+    this.show('register')
   }
 
   showWaterUse(i) {

@@ -14,9 +14,12 @@ export function setTowns(list) {
   const ok = (Array.isArray(list) ? list : []).filter(t => t && t.name && Number.isFinite(t.lon) && Number.isFinite(t.lat))
   if (ok.length) towns = ok
 }
+/** The towns that answer without the network ({ name, lon, lat }), for a fallback list when the geocoder is down. */
+export function townList() { return towns.slice() }
 const norm = (s) => String(s || '').trim().toLowerCase().replace(/,\s*(queensland|qld)\s*$/i, '').replace(/\s+/g, ' ')
 
-function townMatches(text, limit = 6) {
+/** The towns matching typed text, instantly and without the network: the same rows suggest() puts first. */
+export function townMatches(text, limit = 6) {
   const q = norm(text); if (!q) return []
   const starts = towns.filter(t => norm(t.name).startsWith(q))
   const within = towns.filter(t => !starts.includes(t) && norm(t.name).includes(q))

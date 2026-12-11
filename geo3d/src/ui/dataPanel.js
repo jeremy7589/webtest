@@ -39,8 +39,7 @@ export class DataPanel {
     for (const b of root.querySelectorAll('.dchev')) b.addEventListener('click', () => { const it = b.closest('.ditem'); const on = !it.classList.contains('expanded'); it.classList.toggle('expanded', on); b.setAttribute('aria-expanded', on) })
     for (const seg of root.querySelectorAll('[data-style]')) {
       for (const b of seg.querySelectorAll('button')) b.addEventListener('click', () => {
-        const key = seg.dataset.style, v = b.dataset.v
-        if (key === 'regfilter') app.setRegFilter(v === 'affected'); else app.setPointStyle(key, v)
+        app.setPointStyle(seg.dataset.style, b.dataset.v)
       })
     }
     for (const cb of root.querySelectorAll('[data-d3]')) cb.addEventListener('change', () => app.set3D(cb.dataset.d3, cb.checked))
@@ -58,11 +57,14 @@ export class DataPanel {
   fillCounts() {
     const D = this.app.data; if (!D || this.counts) return
     const A = D.agg || {}, bc = A.boreCounts || {}, cum = A.csgWellsCumulative || {}
-    const total = bc.total || (D.points.reg ? D.points.reg.cat.length : 0), listed = bc.byCat ? total - (bc.byCat['Not listed'] || 0) : 0
+    // the map categories (UWIR_2021_category) give the 744 bores predicted to be affected; the UWIR 2025 lists are the fallback
+    const u = A.regCountsByCat, uTotal = u ? Object.values(u).reduce((s, v) => s + v, 0) : 0
+    const total = uTotal || bc.total || (D.points.reg ? D.points.reg.cat.length : 0), listed = u ? uTotal - (u['Not predicted to be impacted'] || 0) : (bc.byCat ? total - (bc.byCat['Not listed'] || 0) : 0)
     this.counts = { regTotal: total, regListed: listed, wu: A.wuBoreCount || (D.points.wu ? D.points.wu.x.length : 0), csgExisting: cum.existingTotal || 0, csgPlanned: cum.plannedTotal || 0, tenures: D.tenures.length, mines: new Set(D.mines.map(m => m.project)).size, towns: D.towns.length }
     const c = this.counts
     const cap = (key, text) => { const el = this.root.querySelector(`.ditem[data-key="${key}"] .dnm small`); if (el) el.textContent = text }
-    cap('reg', `${fmt(c.regListed)} listed as affected, or all ${fmt(c.regTotal)}`)
+    cap('reg', `${fmt(c.regListed)} predicted to be affected, or all ${fmt(c.regTotal)}`)
+    cap('contours', `IAA and LAA outlines for ${fmt(new Set((D.contours || []).map(x => x.code)).size) || 12} formations, UWIR 2025`)
     cap('wu', `${fmt(c.wu)} bores with recorded use`)
     cap('csg', `${fmt(c.csgExisting)} existing wells and ${fmt(c.csgPlanned)} planned`)
     cap('tenures', `${fmt(c.tenures)} tenures by holder; click one for its wells`)
@@ -76,7 +78,8 @@ export class DataPanel {
     this.fillCounts()
     for (const cb of this.root.querySelectorAll('[data-ov]')) { const on = !!ov.visible[cb.dataset.ov]; cb.checked = on; const it = cb.closest('.ditem'); if (it) it.classList.toggle('on', on) }
     const act = (key, v) => { const seg = this.root.querySelector(`[data-style="${key}"]`); if (seg) for (const b of seg.querySelectorAll('button')) b.classList.toggle('active', b.dataset.v === v) }
-    act('csg', ov.pointMode.csg); act('wu', ov.pointMode.wu); act('reg', ov.pointMode.reg); act('regfilter', ov.regAffectedOnly ? 'affected' : 'all')
+    act('csg', ov.pointMode.csg); act('wu', ov.pointMode.wu); act('reg', ov.pointMode.reg)
+    if (this.app.boreSearch) this.app.boreSearch.sync()   // the category chips, the count head, the presets and the formation chips
     for (const cb of this.root.querySelectorAll('[data-d3]')) cb.checked = ov.is3D(cb.dataset.d3)
     const planned = this.root.querySelector('#tg-planned'); if (planned) planned.checked = ov.showPlanned
     const sizevol = this.root.querySelector('#tg-sizevol'); if (sizevol) sizevol.checked = ov.sizeByVolume
@@ -138,13 +141,12 @@ export class DataPanel {
       }
       key(`Water supply bores by ${mode === 'volume' ? 'volume' : 'source aquifer'}`, rows, ov.is3D('wu') ? 'Drawn to the aquifer each bore draws from, as the model places it; width follows the water pumped.' : 'Size follows the water on record.')
     }
-    if (ov.visible.reg) {
-      const mode = ov.pointMode.reg, rows = []
-      if (mode === 'purpose') L.purpose.forEach((p, i) => rows.push([PURPOSE_COLORS[i] || FALLBACK_COLOR, PURPOSE_LABELS[p] || p.toLowerCase()]))
-      else L.cat.forEach((c, i) => { if (i === 0 && ov.regAffectedOnly) return; rows.push([CAT_COLORS[i], CAT_LABELS[c] || c]) })
-      const c = this.counts || {}
-      key(`Bore register by ${mode === 'purpose' ? 'purpose' : 'category'}`, rows, ov.is3D('reg') ? 'Drawn to the aquifer each bore draws from, as the model places it.' : (ov.regAffectedOnly ? `${fmt(c.regListed)} bores on the UWIR lists of affected bores. Click one for its predicted drop.` : `All ${fmt(c.regTotal)} registered bores.`))
+    if (ov.visible.reg && ov.pointMode.reg === 'purpose') {
+      const rows = []; L.purpose.forEach((p, i) => rows.push([PURPOSE_COLORS[i] || FALLBACK_COLOR, PURPOSE_LABELS[p] || p.toLowerCase()]))
+      key('Bore register by purpose', rows, ov.is3D('reg') ? 'Drawn to the aquifer each bore draws from, as the model places it.' : 'Click a bore for its predicted drop.')
     }
+    // the register's map categories and the predicted impact areas (ui/boreSearch.js owns their wording and counts)
+    if (app.boreSearch) { try { sections.push(...app.boreSearch.legendSections()) } catch (e) { console.warn('bore legend failed', e) } }
     // the LiDAR tab's keys (the change drape, QA/QC cells, generated surfaces, the heat map) share the box
     if (app.lidarPanel) { try { sections.push(...app.lidarPanel.legendSections()) } catch (e) { console.warn('lidar legend failed', e) } }
     if (!sections.length) return false
