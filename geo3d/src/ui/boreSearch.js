@@ -71,14 +71,14 @@ export function fmtTrigger(ym) {
   const d = ymDate(ym); if (!d) return 'No short-term (IAA) trigger predicted'
   if (d.far) return 'Trigger timing not available'
   if (d.month === 12) return `5 m trigger predicted by the end of ${d.year}`
-  return `5 m trigger predicted by ${MONTHS[d.month - 1]} ${d.year}`
+  return `5 m trigger predicted by the end of ${MONTHS[d.month - 1].slice(0, 3)} ${d.year}`   // the owner prints the day (31 Mar 2026); the pack keeps the month, and the published dates are quarter ends
 }
 /** LAA_max_display (the owner's fmtMaxDate). */
 export function fmtMaxDate(ym, laa) {
   const d = ymDate(ym); if (!d) return laa > 0 ? 'timing not available' : 'no long-term impact predicted'
   if (d.far) return 'not reached within the modelled period: still slowly increasing at the end of the model run'
   const y = d.year
-  if (y <= 2070) return `around ${MONTHS[d.month - 1]} ${y}`
+  if (y <= 2070) return `around ${MONTHS[d.month - 1].slice(0, 3)} ${y}`   // the owner's short months, as the chart tiles already use
   if (y <= 2100) return `around ${y}`
   if (y <= 2998) return `well after 2100 (the model places the peak around ${y})`
   return 'not reached within the modelled period: still slowly increasing at the end of the model run'
@@ -143,6 +143,7 @@ export class BoreSearch {
         <div class="bs-field"><input id="bs-addr" class="ld-input" type="text" autocomplete="off" placeholder="Town, road or property address" aria-autocomplete="list" aria-controls="bs-addr-suggest" aria-expanded="false" />
         <div class="ld-suggest bs-suggest" id="bs-addr-suggest" role="listbox" hidden></div></div>
         <button type="button" class="chip bs-locate" id="bs-locate" title="Use my location" aria-label="Use my location"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="8"/></svg><span class="sr-only">Use my location</span></button>
+        <button type="button" class="chip bs-locate" id="bs-home" title="Reset view" aria-label="Reset view"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v9.5h13V10"/><path d="M10 19.5v-5h4v5"/></svg><span class="sr-only">Reset view</span></button>
       </form>
       <details class="bs-start" id="bs-start"${started ? '' : ' open'}>
         <summary>Start here</summary>
@@ -152,7 +153,7 @@ export class BoreSearch {
       </details>
       <div class="bs-notfound" id="bs-notfound" hidden></div>`
     const q = (id) => this.root.querySelector(`#${id}`)
-    this.els = { rnForm: q('bs-rn-form'), rn: q('bs-rn'), go: q('bs-go'), suggest: q('bs-suggest'), err: q('bs-err'), recent: q('bs-recent'), addrForm: q('bs-addr-form'), addr: q('bs-addr'), addrSuggest: q('bs-addr-suggest'), locate: q('bs-locate'), start: q('bs-start'), where: q('bs-where'), notfound: q('bs-notfound') }
+    this.els = { rnForm: q('bs-rn-form'), rn: q('bs-rn'), go: q('bs-go'), suggest: q('bs-suggest'), err: q('bs-err'), recent: q('bs-recent'), addrForm: q('bs-addr-form'), addr: q('bs-addr'), addrSuggest: q('bs-addr-suggest'), locate: q('bs-locate'), home: q('bs-home'), start: q('bs-start'), where: q('bs-where'), notfound: q('bs-notfound') }
     this._renderRecent()
   }
   _wireCard() {
@@ -177,6 +178,7 @@ export class BoreSearch {
     E.addr.addEventListener('blur', () => setTimeout(() => { E.addrSuggest.hidden = true }, 150))
     E.addrSuggest.addEventListener('pointerdown', (e) => { const b = e.target.closest('[data-i]'); if (b) { e.preventDefault(); const s = this.addrSuggestions[Number(b.dataset.i)]; E.addrSuggest.hidden = true; if (s) { E.addr.value = s.label; this.searchAddress(s) } } })
     E.locate.addEventListener('click', () => this.useMyLocation())
+    E.home.addEventListener('click', () => { this.app.preset('overview'); toast('View reset') })   // the reference map's house button: the opening viewpoint
     E.start.addEventListener('click', (e) => { const b = e.target.closest('[data-start]'); if (!b) return; const k = b.dataset.start; if (k === 'rn') E.rn.focus(); else if (k === 'addr') E.addr.focus(); else this.useMyLocation() })
     E.notfound.addEventListener('click', (e) => { if (e.target.closest('.bs-nf-close')) E.notfound.hidden = true })
   }
@@ -351,7 +353,8 @@ export class BoreSearch {
     if (!N.list.length) html += `<div class="bs-empty">${N.kind === 'bore' ? `No other registered bores within ${N.km} km.` : 'No registered bores within 15 km of this point. Your bore may be outside the Surat CMA.'}</div>`
     else {
       const counts = {}; for (const e of N.list) { const b = this.badge(e.index).text; counts[b] = (counts[b] || 0) + 1 }
-      html += `<div class="bs-summary">${N.list.length} bore${N.list.length === 1 ? '' : 's'} within ${N.km} km: ${Object.entries(counts).map(([k, n]) => `${n} ${esc(k)}`).join(', ')}</div>`
+      const order = ['IAA', 'LAA', 'Limited', 'Review', 'Abandoned', 'Not listed'], rank = (k) => { const i = order.indexOf(k); return i < 0 ? order.length : i }   // the same order for every query
+      html += `<div class="bs-summary">${N.list.length} bore${N.list.length === 1 ? '' : 's'} within ${N.km} km: ${Object.entries(counts).sort((a, b) => rank(a[0]) - rank(b[0]) || a[0].localeCompare(b[0])).map(([k, n]) => `${n} ${esc(k)}`).join(', ')}</div>`
       html += `<div class="bs-rows">${N.list.slice(0, 60).map(e => {
         const i = e.index, b = this.badge(i), form = L.regFormations[P.form[i]] || '', purpose = L.purpose[P.purpose[i]] || ''
         const meta = [form, purpose && purpose !== 'not specified' ? purpose : null].filter(Boolean).join(' · ')

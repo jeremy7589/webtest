@@ -154,6 +154,7 @@ body.has-section .hud { bottom: calc(262px + var(--safe-bottom)); }
 .mono, .probe-row .v, .ctl > span b, .ramp-labels, .scalebar { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 
 .hover-chip { position: absolute; z-index: 7; pointer-events: none; background: var(--glass-strong); border: 1px solid var(--line-strong); border-radius: 8px; padding: 6px 9px; font-size: 12px; transform: translate(14px, 14px); box-shadow: var(--shadow); display: flex; align-items: center; gap: 8px; }
+.hover-chip[hidden] { display: none; }
 .hover-chip i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
 .hover-chip small { color: var(--muted); font-family: var(--mono); font-size: 10.5px; }
 
@@ -214,6 +215,9 @@ kbd { font-family: var(--mono); font-size: 11px; background: rgba(255,255,255,0.
   .compass { width: 46px; height: 46px; }
   .panel { top: auto; bottom: calc(76px + var(--safe-bottom)); height: 46vh; }
   .legend { display: none; }
+  /* a heat map keeps its ramp, title and radius on phones (the explorer's legend shows on every device); the other keys stay off */
+  body.heat-on:not(.mode-story) .legend { display: block; left: 14px; right: auto; top: calc(88px + var(--safe-top)); bottom: auto; width: min(240px, 62vw); min-width: 0; padding: 8px 10px; }
+  body.heat-on .legend > .lkey:not(:has(.heat-bar)) { display: none; }
   .section2d { height: 190px; bottom: calc(74px + var(--safe-bottom)); }
   .tour { top: auto; bottom: calc(80px + var(--safe-bottom)); right: 16px; }
 }
@@ -518,7 +522,7 @@ body.has-hint .panel, body.has-hint .panel-open { top: calc(92px + var(--safe-to
 
 /* ===================== the LiDAR tab (ui/lidarPanel.js, D10.3 and D15) ===================== */
 /* the tab strip scrolls on a phone now that it holds six tabs */
-@media (max-width: 860px) { .tabs { overflow-x: auto; scrollbar-width: none; } .tabs::-webkit-scrollbar { display: none; } .tab { flex: none; padding: 8px 10px 10px; } .panel-collapse { position: sticky; right: 0; background: var(--glass); } }
+@media (max-width: 860px) { .tabs { overflow-x: auto; scrollbar-width: none; } .tabs::-webkit-scrollbar { display: none; } .tab { flex: none; padding: 8px 7px 10px; font-size: 12.5px; } .panel-collapse { position: sticky; right: 0; background: var(--glass); } }
 .ld-pane { font-size: 12.5px; }
 /* Advanced only controls (D15.7): hidden in Simple; each kind gets its own display back in Advanced */
 .ld-pane [hidden], .lidar-dock [hidden] { display: none !important; }
@@ -526,6 +530,10 @@ body.has-hint .panel, body.has-hint .panel-open { top: calc(92px + var(--safe-to
 body.ld-adv .ld-pane .dgroup.adv-only, body.ld-adv .ld-pane .ctl.adv-only, body.ld-adv .lidar-dock .ld-c2.adv-only { display: block !important; }
 body.ld-adv .ld-pane .row.adv-only { display: flex !important; }
 body.ld-adv .ld-pane .ld-radio.adv-only, body.ld-adv .lidar-dock .chip.adv-only { display: inline-flex !important; }
+/* Simple mode's pointer to Advanced goes once Advanced is on; in Compare two the single surface radios make no sense */
+body.ld-adv .ld-pane .simple-only { display: none !important; }
+.ld-pane.ld-compare .ld-radio, body.ld-adv .ld-pane.ld-compare .ld-radio.adv-only { display: none !important; }
+.ld-exag-now { margin-left: 8px; font-size: 11px; font-weight: 700; color: var(--accent); letter-spacing: 0; text-transform: none; }
 .ld-top { display: flex; flex-direction: column; gap: 8px; margin: 0 0 4px; }
 .ld-lead { margin: 0; font-size: 12.5px; line-height: 1.5; color: #dbe3ef; }
 .ld-modeseg { align-self: flex-start; min-width: 170px; }
@@ -648,6 +656,7 @@ body.ld-adv .ld-pane .ld-radio.adv-only, body.ld-adv .lidar-dock .chip.adv-only 
 .ld-foot .hint { font-size: 10.5px; }
 /* on map labels and the marker (CSS2D under the model root) */
 .ld-cmplabel { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px 3px 3px; border-radius: 999px; background: rgba(10,15,26,0.82); border: 1px solid rgba(255,255,255,0.2); font-size: 11px; color: #fff; white-space: nowrap; box-shadow: 0 2px 8px rgba(0,0,0,.5); transform: translate(-50%, -120%); }
+.ld-cmplabel.far { display: none; }   /* over 40 km across the two labels would sit on each other and on the town names */
 .ld-cmplabel .tag { display: inline-block; min-width: 18px; padding: 0 5px; border-radius: 999px; font-family: var(--mono); font-size: 10px; font-weight: 700; text-align: center; line-height: 17px; color: #1a1405; }
 .ld-cmplabel.a .tag { background: rgb(255,214,130); }
 .ld-cmplabel.b .tag { background: rgb(125,211,252); }
@@ -657,6 +666,8 @@ body.ld-adv .ld-pane .ld-radio.adv-only, body.ld-adv .lidar-dock .chip.adv-only 
 .ld-marker span { position: absolute; left: 10px; top: -9px; font-size: 10px; color: #fff; text-shadow: 0 1px 3px #000; white-space: nowrap; }
 /* the dock: the detail panel widened for the charts */
 .bore-panel.lidar-dock { width: min(640px, calc(100% - 32px)); }
+/* the wide cards stop short of an open side panel on a desktop that is not wide enough for both */
+@media (min-width: 861px) { body.sheet-open .bore-panel.lidar-dock, body.sheet-open .bore-panel.register.chart-open { width: min(640px, calc(100% - var(--panel-w) - 48px)); } }
 .lidar-dock .bp-body { font-size: 12.5px; }
 .ld-dchips { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0 2px; }
 .ld-dchip { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border-radius: 999px; border: 1px solid var(--line-strong); background: none; color: var(--muted); font-size: 10.5px; cursor: pointer; }
@@ -695,6 +706,9 @@ body.ld-adv .ld-pane .ld-radio.adv-only, body.ld-adv .lidar-dock .chip.adv-only 
 .ld-table td i { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 7px; vertical-align: -1px; }
 .ld-table td.fall { color: #ffb3a3; }
 .ld-table td.rise { color: #9fd9f3; }
+.ld-tablewrap { overflow-x: auto; -webkit-overflow-scrolling: touch; margin-top: 10px; }
+.ld-tablewrap .ld-table { margin-top: 0; min-width: 400px; }
+@media (max-width: 860px) { .ld-table { font-size: 11px; } .ld-table th, .ld-table td { padding: 4px 4px; } .ld-table td i { margin-right: 5px; } }
 .ld-qaline { border-left: 3px solid rgb(160,82,70); padding-left: 8px; }
 @media (max-width: 860px) {
   .bore-panel.lidar-dock { width: auto; }
@@ -800,7 +814,7 @@ body.ld-adv .ld-pane .ld-radio.adv-only, body.ld-adv .lidar-dock .chip.adv-only 
 .bs-row:hover, .bs-row:focus-visible { background: rgba(255,255,255,0.07); border-color: var(--line); }
 .bs-row .dist { color: var(--muted); font-size: 11px; font-family: var(--mono); }
 .bs-row .rn { font-family: var(--mono); }
-.bs-row .meta { color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bs-row .meta { color: var(--muted); font-size: 11px; overflow: hidden; white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.35; }
 /* flags in the detail card */
 .bp-flag { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 8px; }
 .bs-caveat { display: inline-flex; align-items: center; font-size: 11px; padding: 2px 8px; border-radius: 999px; background: rgba(76,201,240,0.14); color: #a8e4f7; border: 1px solid rgba(76,201,240,0.35); }
@@ -987,6 +1001,7 @@ body:not(.mode-story) .hud .zoom-pill { grid-column: 1 / -1; }
 body.mode-story .zoom-pill { display: none; }
 /* labels near the camera: white with a dark halo on a short leader, the well name (CSG) or "RN: n" (water use) */
 .near-label { position: relative; width: 0; height: 0; pointer-events: none; }
+.near-label.under { visibility: hidden; }   /* under a panel, a bar or the HUD: never through the glass */
 .near-label::before { content: ''; position: absolute; left: -0.5px; bottom: 0; width: 1px; height: 22px; background: rgba(0,0,0,0.7); box-shadow: 0 0 0 0.5px rgba(255,255,255,0.45); }
 .near-label span { position: absolute; left: 0; bottom: 24px; transform: translateX(-50%); white-space: nowrap; font-size: 11.5px; font-weight: 700; color: #fff; letter-spacing: .01em; text-shadow: 0 0 2px rgba(0,0,0,.9), 0 0 4px rgba(0,0,0,.8), 0 1px 2px rgba(0,0,0,.9); }
 .near-label.wu::before { height: 14px; }

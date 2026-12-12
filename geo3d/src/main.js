@@ -99,7 +99,18 @@ class App {
       this.context.setTownsVisible(false)
       this.timeline = new Timeline($('#timeline'), { agg: this.data.agg, onYear: (y) => this.setYear(y) })
       // the water explorer (D14): labels near the camera with the zoom pill, and the draw a polygon statistics
-      try { this.nearLabels = new NearLabels({ overlays: this.overlays, viewer: this.viewer, pill: $('#zoom-pill') }) } catch (e) { console.error('near labels failed', e); this.nearLabels = null }
+      try {
+        // the chrome the labels must not show through: the panels, the bars, the hint, the HUD, the timeline and the legend
+        const chrome = ['#panel', '.bore-panel', '.topbar', '.brand', '#explore-hint', '.hud', '#timeline', '#legend']
+        const obstacles = () => chrome.flatMap(s => [...document.querySelectorAll(s)]).filter(el => !el.hidden && !el.classList.contains('collapsed') && el.offsetWidth > 0 && getComputedStyle(el).visibility !== 'hidden').map(el => el.getBoundingClientRect())
+        this.nearLabels = new NearLabels({ overlays: this.overlays, viewer: this.viewer, pill: $('#zoom-pill'), obstacles })
+        // a panel opening or closing moves the chrome without moving the camera: clip the labels again
+        const mo = new MutationObserver(() => { if (this.nearLabels) this.nearLabels.clip() })
+        for (const s of ['#panel', '.bore-panel', '#explore-hint', '#timeline']) { const el = $(s); if (el) mo.observe(el, { attributes: true, attributeFilter: ['class', 'hidden'] }) }
+        mo.observe(document.body, { attributes: true, attributeFilter: ['class'] })
+        // body.heat-on while a heat map is on: phones show the ramp, title and radius of the legend then
+        this.overlays.addEventListener('heat', () => document.body.classList.toggle('heat-on', !!(this.overlays.heatOn('csg') || this.overlays.heatOn('wu'))))
+      } catch (e) { console.error('near labels failed', e); this.nearLabels = null }
       try { this.areaStats = new AreaStats({ app: this, root: $('#area-stats') }) } catch (e) { console.error('area statistics failed', e); this.areaStats = null }
       this.dataPanel.sync()
       // the packed OGIA towns answer the place search first (ui/geocode.js)
@@ -148,6 +159,7 @@ class App {
         // a bare bore link shows the ground with the bore on it (model off, surface on, as in the bores chapter) unless the address sets the view
         if (!urlMode.hadView) this.setModelState('off')
         this._rnFromUrl = urlMode.rn; if (!this.selectRN(urlMode.rn)) this._toast(`No bore with RN ${urlMode.rn} in the register or the water use set`); else if (this.boreCard) this.boreCard.resumeUrl()   // cmp=
+        if (!urlMode.hadChapter) this._showTab('data', !isMobile)   // the Find a bore card (RN field, recent, nearby) sits with the answer, as the owner's panel does
       }
       else if (urlMode.near && this.boreSearch) {
         // a shared nearby search (near=lat,lng,km): the list and the ring, framed from above unless the address sets the camera
@@ -266,7 +278,7 @@ class App {
   applyChapter(c, { direction } = {}) {
     const st = c.state; this._applying = true
     if (this._cancelAnim) { this._cancelAnim(); this._cancelAnim = null }
-    this.hud.setReadout('')
+    this.hud.setReadout(''); this._hideChip()
     this.borePanel.hide(); this.probe.clear(); if (this.probe.enabled) this.setProbe(false)
     if (this.boreSearch) this.boreSearch.reset()   // nearby ring, staff preset and the formation filter go; the categories follow the chapter
     if (this.areaStats) this.areaStats.reset()     // the statistics polygon is Explore's
@@ -351,17 +363,18 @@ class App {
     const L = this.lidar; if (!L) return null
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return null
     const final = { opacity: L.drape.opacity, pair: L.drape.pair, scale: L.drape.scale, threshold: L.drape.threshold }
-    let alive = true, raf = 0
+    let alive = true, raf = 0, prevSmooth = null
     const timers = []
+    const restoreSmooth = () => { if (prevSmooth !== null) { this.viewer.controls.smoothTime = prevSmooth; prevSmooth = null } }
     L.setDrape('hillshade', { opacity: 0 }); L.setChangeMix(0)
     this.viewer.holdAnimation(true)
     const ease = (t) => 1 - Math.pow(1 - t, 3)
     const ramp = (ms, step, then) => { const t0 = performance.now(); const tick = () => { if (!alive) return; const t = Math.min(1, (performance.now() - t0) / ms); step(ease(t)); if (t < 1) raf = requestAnimationFrame(tick); else if (then) then() }; raf = requestAnimationFrame(tick) }
     ramp(1500, (e) => L.setDrape('hillshade', { opacity: final.opacity * e }))
     timers.push(setTimeout(() => { if (!alive) return; L.setDrape('both', { opacity: final.opacity }); L.setChangeMix(0); ramp(1500, (e) => L.setChangeMix(e), () => { L.setChangeMix(1) }) }, 5000))
-    if (this.kiosk) timers.push(setTimeout(() => { if (!alive) return; const ctl = this.viewer.controls, prev = ctl.smoothTime; ctl.smoothTime = 6; ctl.dolly(ctl.distance * 0.35, true); timers.push(setTimeout(() => { ctl.smoothTime = prev }, 8000)) }, 9000))
+    if (this.kiosk) timers.push(setTimeout(() => { if (!alive) return; const ctl = this.viewer.controls; prevSmooth = ctl.smoothTime; ctl.smoothTime = 6; ctl.dolly(ctl.distance * 0.35, true); timers.push(setTimeout(restoreSmooth, 8000)) }, 9000))
     timers.push(setTimeout(() => { if (alive) this.viewer.holdAnimation(false) }, 7000))
-    const cancel = () => { if (!alive) return; alive = false; cancelAnimationFrame(raf); for (const t of timers) clearTimeout(t); this.viewer.holdAnimation(false); L.setDrape('both', final); L.setChangeMix(1) }
+    const cancel = () => { if (!alive) return; alive = false; cancelAnimationFrame(raf); for (const t of timers) clearTimeout(t); restoreSmooth(); this.viewer.holdAnimation(false); L.setDrape('both', final); L.setChangeMix(1) }
     this._cancelAnim = cancel
     return cancel
   }
@@ -508,7 +521,12 @@ class App {
   setSizeByVolume(on) { if (!this.overlays) return; this.overlays.setSizeByVolume(on); this._afterDataChange() }
   setRegByDrilled(on) { if (!this.overlays) return; this.overlays.setRegByDrilled(on); this._afterDataChange() }
   /** The water explorer's heat map of a set (csg | wu) on or off (D14.2). */
-  setHeat(key, on) { if (!this.overlays) return; this.overlays.setHeat(key, on); this._afterDataChange() }
+  setHeat(key, on) { if (!this.overlays) return; this.overlays.setHeat(key, on); if (on) this._heatModelOff(); this._afterDataChange() }
+  /** A heat map over the solid, formation coloured model reads as haze: the model goes off, as chapters 7 and 8 have it, and a toast says so. */
+  _heatModelOff() {
+    if (this.appMode !== 'explore' || this._applying || this.modelState === 'off') return
+    this.setModelState('off'); this._toast('Model switched off so the heat map reads. View tab, Model turns it back on.')
+  }
   /** Heat map kernel radius in km (1, 2.5 or 5). */
   setHeatRadius(km) { if (!this.overlays) return; this.overlays.setHeatRadius(km); this._afterDataChange() }
   /** The explorer's one click modes (D14.1): the chosen set on with its heat map, the other set and its heat map off. */
@@ -519,6 +537,7 @@ class App {
     ov.setHeat(other, false); this.setOverlay(other, false)
     this.setOverlay(mode, true); ov.setHeat(mode, true)
     this._applying = was
+    this._heatModelOff()
     this._afterDataChange()
   }
   /** Column radius in metres (40..400). */
@@ -611,7 +630,8 @@ class App {
   /** #rn=<number> typed or pasted into the address while the app runs (the app's own rewrites do not fire this). */
   _onHashChange() {
     const q = new URLSearchParams(location.hash.slice(1)), rn = q.get('rn')
-    if (!rn || rn === this._rnFromUrl) return
+    if (!rn) { this._rnFromUrl = null; if (this.boreCard && this.boreCard.isOpen()) this.borePanel.hide(); return }   // clearing rn clears the selection; the camera stays
+    if (rn === this._rnFromUrl) return
     this._rnFromUrl = rn
     if (!this.selectRN(rn)) this._toast(`No bore with RN ${rn} in the register or the water use set`)
   }
@@ -624,6 +644,7 @@ class App {
    * (the subject moves right, clear of the desktop card); both are fractions of the ground distance.
    */
   cameraTo({ x = 0, y = 0, z = 0, dz = 0, place, dist = 300, az = 160, el = 35, lift = 0, shift = 0, transition = true }) {
+    this._hideChip()   // a flight leaves the readout under the pointer stale
     if (place) { [x, y] = this._placeKm(place); z = this._groundZ(x, y) }
     z += dz
     const a = az * Math.PI / 180, e = el * Math.PI / 180
@@ -782,7 +803,16 @@ class App {
     if (open) this._togglePanel(true)
   }
   _togglePanel(open) { $('#panel').classList.toggle('collapsed', !open); $('#panel-open').hidden = open; $('#panel-collapse').setAttribute('aria-expanded', open); document.body.classList.toggle('sheet-open', !!open) }
-  _help(open) { const d = $('#help'); if (open) { this._updateStats(); this._helpExtras(); if (!d.open) d.showModal() } else if (d.open) d.close() }
+  _help(open) {
+    const d = $('#help')
+    if (open) {
+      this._updateStats(); this._helpExtras(); if (!d.open) d.showModal()
+      // showModal focuses the first control, the Close button at the end: the sheet opens at its top instead
+      const card = d.querySelector('.modal-card'); if (card) { card.setAttribute('tabindex', '-1'); card.focus({ preventScroll: true }) }
+      d.scrollTop = 0; if (card) card.scrollTop = 0
+    } else if (d.open) d.close()
+  }
+  _hideChip() { const c = $('#hover-chip'); if (c) c.hidden = true }
   /** The bore search tool's help copy (Find a bore steps, About the data, the glossary), filled once from the card module. */
   _helpExtras() {
     if (this._helpDone || !this.boreCard) return
@@ -1004,8 +1034,10 @@ class App {
       // Esc: the hint chip first, then the search suggestions and the not found card, the help, a detail card and a finished fence (the draw tool takes Esc itself while drawing)
       if (k === 'escape') {
         e.preventDefault()
+        if ($('#help').open) { this._help(false); return }
         if (!$('#explore-hint').hidden) { this._hideHint(); return }
         if (this.boreSearch && this.boreSearch.escape()) return
+        if (this.boreCard && this.boreCard.escape()) return   // an open chart closes first; the card stays until the next press
         this._help(false); this.borePanel.hide()
         if (this.section.mode === 'fence') { this.section.clearFence(); this._armFence() }
         return
@@ -1087,7 +1119,8 @@ class App {
     }
     img.src = url
   }
-  _updateStats() { let tris = 0, cells = 0; for (const L of this.model.layers.values()) if (L.counts) { tris += L.counts.tris; cells += L.counts.cells } $('#help-stats').textContent = `${this.model.lodId || ''} · ${fmt(cells)} cells · ${fmt(tris)} triangles` }
+  /** Renderer statistics for the console and the data attribute, not the public help sheet. */
+  _updateStats() { let tris = 0, cells = 0; for (const L of this.model.layers.values()) if (L.counts) { tris += L.counts.tris; cells += L.counts.cells } const el = $('#help-stats'); if (el) { el.dataset.stats = `${this.model.lodId || ''} · ${fmt(cells)} cells · ${fmt(tris)} triangles`; el.textContent = ''; el.hidden = true } }
 
   // URL state --------------------------------------------------------------
   _syncUrlSoon() { clearTimeout(this._urlT); this._urlT = setTimeout(() => this._syncUrl(), 400) }
