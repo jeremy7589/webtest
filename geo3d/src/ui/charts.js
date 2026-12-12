@@ -137,7 +137,7 @@ export function drawdownChart({ series, ms = null, range = '2100', compare = [],
   if (trigger <= yMax) {
     el('line', { x1: ml, x2: ml + W, y1: y(trigger), y2: y(trigger), stroke: C.danger, 'stroke-width': 1.5, 'stroke-dasharray': '6 4', 'stroke-opacity': 0.95 }, svg)
     // the label sits at the right end of the line: the crossing milestone usually lands at the left
-    el('text', { x: ml + W - 4, y: y(trigger) - 4, fill: C.danger, 'font-size': 10, 'text-anchor': 'end' }, svg).textContent = `${trigger} m make good trigger`
+    el('text', { x: ml + W - 4, y: y(trigger) - 4, fill: C.danger, 'font-size': 10, 'text-anchor': 'end', 'paint-order': 'stroke', stroke: C.bg, 'stroke-width': 3, 'stroke-linejoin': 'round' }, svg).textContent = `${trigger} m make good trigger`
   }
   if (now >= x0 && now <= x1) {
     el('line', { x1: x(now), x2: x(now), y1: mt, y2: mt + H, stroke: C.fg1, 'stroke-dasharray': '2 3' }, svg)
@@ -151,7 +151,8 @@ export function drawdownChart({ series, ms = null, range = '2100', compare = [],
     if (mk.t < x0 || mk.t > x1) continue
     const cx = x(mk.t), cy = y(mk.v), below = cx - lastX < 90 || cy - 9 < mt + 9   // close to the last label or the top edge: the label goes under its point
     el('circle', { cx, cy, r: 5, fill: C.bg, stroke: C.fg, 'stroke-width': 2 }, svg)
-    el('text', { x: Math.min(Math.max(cx, ml + 40), ml + W - 40), y: below ? cy + 17 : cy - 9, fill: C.fg, 'font-size': 11, 'text-anchor': 'middle' }, svg).textContent = mk.label
+    // a halo in the chart's background keeps the label legible over the band (inline, so the PNG export keeps it)
+    el('text', { x: Math.min(Math.max(cx, ml + 40), ml + W - 40), y: below ? cy + 17 : cy - 9, fill: C.fg, 'font-size': 11, 'text-anchor': 'middle', 'paint-order': 'stroke', stroke: C.bg, 'stroke-width': 3, 'stroke-linejoin': 'round' }, svg).textContent = mk.label
     lastX = cx
   }
   box.appendChild(svg)
@@ -325,7 +326,7 @@ export function changeChart({ dist, length, values, threshold = 0.05, width = 56
   for (const t of [threshold, -threshold]) { if (t > lo && t < hi) el('line', { x1: ml, x2: ml + W, y1: y(t), y2: y(t), class: 'trigger thin' }, svg) }
   el('line', { x1: ml, x2: ml + W, y1: y0, y2: y0, class: 'grid zero' }, svg)
   const d = pathOf(dist, values, n, x, y); if (d) el('path', { d, fill: 'none', stroke: '#4cc9f0', 'stroke-width': 1.5 }, svg)
-  el('text', { x: ml + W, y: y(threshold) - 3, class: 'tick', 'text-anchor': 'end' }, svg).textContent = `±${threshold} m display threshold`
+  el('text', { x: ml + W, y: y(threshold) - 3, class: 'tick halo', 'text-anchor': 'end' }, svg).textContent = `±${threshold} m display threshold`
   const probe = (i) => `<div class="ld-tip-h">${fmtDistM(dist[i])}</div><div>${labelB} − ${labelA} <b>${fin(values[i]) ? fmtM(values[i], 3) + ' m' : 'no data'}</b></div>`
   return hoverable(svg, { n, xs: dist, x, mt, H, ml, W, probe })
 }
@@ -367,8 +368,15 @@ export function timeChart({ points, fit = null, width = 560, height = 210, unit 
     const c = el('circle', { cx: x(p.t), cy: y(p.value), r: p.excluded ? 3.5 : 5, fill: p.excluded ? 'none' : p.color, stroke: p.color, 'stroke-width': 1.5, opacity: p.excluded ? 0.5 : 1 }, svg)
     el('title', {}, c).textContent = `${p.label} · ${p.value.toFixed(2)} ${unit}${p.excluded ? ' · excluded' : ''}`
   }
-  const box = document.createElement('div'); box.className = 'ld-chart'; box.appendChild(svg)
-  return box
+  // hover: the nearest capture in time, its date and value, and the change since the first and the previous capture
+  const all = points.filter(p => fin(p.value)).sort((a, b) => a.t - b.t)
+  if (!all.length) { const box = document.createElement('div'); box.className = 'ld-chart'; box.appendChild(svg); return box }
+  const when = (t) => new Date(t).toLocaleDateString('en-AU', { month: 'short', year: 'numeric', timeZone: 'UTC' })
+  const probe = (i) => {
+    const p = all[i], first = all[0], prev = i > 0 ? all[i - 1] : null
+    return `<div class="ld-tip-h">${p.label} · ${when(p.t)}${p.excluded ? ' · excluded' : ''}</div><div>Elevation <b>${p.value.toFixed(2)} ${unit}</b></div>${i > 0 ? `<div>Since first (${when(first.t)}) <b>${fmtM(p.value - first.value, 3)} m</b></div>` : ''}${prev ? `<div>Since previous (${when(prev.t)}) <b>${fmtM(p.value - prev.value, 3)} m</b></div>` : ''}`
+  }
+  return hoverable(svg, { n: all.length, xs: all.map(p => p.t), x, mt, H, ml, W, probe })
 }
 
 /** Big animated number. */

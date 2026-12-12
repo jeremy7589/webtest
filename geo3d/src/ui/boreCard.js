@@ -6,7 +6,7 @@ import { CAT_COLORS } from '../scene/palette.js'
 import { CAT_LABELS } from './dataPanel.js'
 import { drawdownChart, svgToPng } from './charts.js'
 import { milestones, chartSentence, yearRows, csvText, fmtDate, TRIGGER_M } from '../data/drawdown.js'
-import { QLD_BORE, fmtTrigger, fmtMaxDate, DATA_VINTAGE } from './boreSearch.js'
+import { QLD_BORE, fmtTrigger, fmtMaxDate, DATA_VINTAGE, shortBadge } from './boreSearch.js'
 import { copyText, downloadText, downloadBlob, toast, popover } from './util.js'
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
@@ -46,7 +46,7 @@ export const TEXT = {
     foot: "OGIA's records may lag the company's. Contact OGIA if you believe a step has been completed.",
   },
   chart: { none: "No prediction timeseries is published for this bore. OGIA's assessment is based on the figures above.", checking: 'Checking for a prediction timeseries…' },
-  caption: 'Band = 5th to 95th percentile of OGIA model runs; values are whole metres; model steps are monthly to 2025, quarterly to about 2070, coarser after.',
+  caption: "Band = 5th to 95th percentile of OGIA model runs; values are whole metres; model steps are monthly to 2025, quarterly to about 2070, coarser after. The chart reads OGIA's modelled P50 series; the dates in the tiles above come from OGIA's register, so they can differ.",
   help: {
     steps: [
       'Type your bore\'s registration number (RN) and press Enter, or search an address to list bores nearby, or click a bore on the map.',
@@ -86,6 +86,8 @@ export const fmtM = (v) => { v = Math.abs(+v || 0); if (v === 0) return 'none pr
 export const term = (key, text) => GLOSSARY[key] ? `<button type="button" class="term" data-term="${esc(key)}">${esc(text)}</button>` : esc(text)
 const isAbandoned = (a) => /^(Abandoned and destroyed|Abandoned but usable|Could not be found)$/i.test(a.Bore_status || '')
 const isMismatch = (a) => a.UWIR_2021_category === 'Not predicted to be impacted' && !!a.UWIR25_cat && a.UWIR25_cat !== 'Not listed'
+/** The verdict tones as dot colours (the .bc-verdict palette). */
+const TONE_COLOR = { red: '#ff6b6b', amber: '#ffab40', blue: '#4cc9f0', grey: '#9aa5b5', green: '#74c69d' }
 /** The owner's verdictOf from the UWIR 2025 fields. */
 export function verdictOf(a) {
   const st = a.UWIR25_impact_status, meta = st && TEXT.status[st]
@@ -156,7 +158,9 @@ export class BoreCard {
     this.series = this.app.boreSeries ? this.app.boreSeries.series(a.RN) : null
     this.ms = this.series ? milestones(this.series, TRIGGER_M) : null
     const u21 = (P.u21 || P.cat)[i]
-    const body = bp.open({ title: String(a.RN), colour: CAT_COLORS[u21] || '#7b8794', sub: CAT_LABELS[a.UWIR25_cat] || a.UWIR25_cat || 'not listed', cls: 'register' })
+    // the line under the number carries the verdict (keyed by the UWIR 2025 impact status, as the heading is), then the listing as context
+    const v0 = verdictOf(a), shortText = v0.status === 'No impact predicted' ? 'No impact predicted' : shortBadge(a.UWIR25_impact_status, a.UWIR25_cat).text
+    const body = bp.open({ title: String(a.RN), colour: TONE_COLOR[v0.tone] || CAT_COLORS[u21] || '#7b8794', sub: `${shortText} · listed as ${CAT_LABELS[a.UWIR25_cat] || a.UWIR25_cat || 'not recorded'}`, cls: 'register' })
     bp.title.insertAdjacentHTML('afterbegin', '<small class="bc-eyebrow">Registration number</small>')
     const iaa = a.IAA, laa = a.LAA
     const layer = bp._layerText(P, i)
@@ -220,7 +224,9 @@ export class BoreCard {
     this._tenure(body.querySelector('[data-tenure]'), a)
     body.querySelector('.bc-actions').addEventListener('click', (e) => { const b = e.target.closest('[data-act]'); if (b) this.action(b.dataset.act) })
     this._chartRow()
-    if (this.series) this.openChart(false)
+    // the owner's chart=0 link opens the card quietly, chart closed (E4-F2); the flag is spent on this card
+    const quiet = this._chartClosed; this._chartClosed = false; this._quiet = quiet
+    if (this.series) { if (!quiet) this.openChart(false) }
     else if (!this.app.boreSeries) this._waitSeries()
     this.app._syncUrlSoon && this.app._syncUrlSoon()
   }
@@ -245,7 +251,8 @@ export class BoreCard {
       if (this.app.boreSeries) {
         clearInterval(this._wait)
         this.series = this.app.boreSeries.series(this.a.RN); this.ms = this.series ? milestones(this.series, TRIGGER_M) : null
-        this._chartRow(); if (this.series) this.openChart(false)
+        this._chartRow(); if (this.series && !this._quiet) this.openChart(false)
+        this._quiet = false
       } else if (Date.now() - t0 > 60000) { clearInterval(this._wait); this._chartRow(true) }
     }, 300)
   }
@@ -401,12 +408,19 @@ export class BoreCard {
   glossaryHtml() { return `<dl class="bc-glossary">${Object.values(GLOSSARY).map(([t, d]) => `<dt>${esc(t)}</dt><dd>${esc(d)}</dd>`).join('')}</dl>` }
   helpStepsHtml() { return `<ol class="bc-helpsteps">${TEXT.help.steps.map(s => `<li>${esc(s)}</li>`).join('')}</ol>` }
   helpAboutHtml() { return `<p>${esc(TEXT.help.about)}</p>` }
-  /** URL: cmp=a,b while the chart compares other bores. */
-  stateForUrl(q) { if (this.isOpen() && this.chart.cmp.length) q.set('cmp', this.chart.cmp.join(',')) }
+  /** URL: cmp=a,b while the chart compares other bores; chart=0 while a bore with a timeseries has its chart closed (the owner's Url.build). */
+  stateForUrl(q) {
+    if (!this.isOpen()) return
+    if (this.chart.cmp.length) q.set('cmp', this.chart.cmp.join(','))
+    if (this.series && !this.chart.open) q.set('chart', '0')
+  }
   applyUrl(q) {
+    if (q.get('chart') === '0') this._chartClosed = true
     const v = q.get('cmp'); if (!v) return
     this._pendingCmp = v.split(',').map(Number).filter(Boolean).slice(0, 3)
   }
+  /** Esc unwinds one layer: an open chart closes first and the card stays; false when there is nothing to unwind here. */
+  escape() { if (this.isOpen() && this.chart.open) { this.closeChart(); return true } return false }
   /** After the bore of a link opens: add the compared bores the link carried (the series load a little after the register). */
   resumeUrl() {
     const list = this._pendingCmp; if (!list || !list.length) return

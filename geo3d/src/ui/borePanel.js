@@ -27,7 +27,7 @@ export function tidy(s) {
     .replace(/(\d)\s*m\b/g, '$1 m')
     .replace(DASHES, ' to ')
     .replace(/\s*&\s*/g, ' and ')
-    .replace(/\b(\d)(\d{3})\b/g, '$1,$2')
+    .replace(/\b(?!(?:19|20)\d\d\b)(\d)(\d{3})\b/g, '$1,$2')
 }
 const titleCase = (s) => tidy(s).toLowerCase().replace(/(^|[\s(])(\S)/g, (m, a, b) => a + b.toUpperCase()).replace(/\bTo\b/g, 'to').replace(/\bAnd\b/g, 'and').replace(/\bCsg\b/g, 'CSG')
 /** Area of a multipolygon in scene km (km²): outer rings minus holes. */

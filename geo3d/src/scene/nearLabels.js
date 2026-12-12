@@ -18,11 +18,12 @@ export class NearLabels extends THREE.EventDispatcher {
    * @param viewer   the Viewer (camera, controls)
    * @param pill     the #zoom-pill element (optional)
    */
-  constructor({ overlays, viewer, pill }) {
+  constructor({ overlays, viewer, pill, obstacles }) {
     super()
     this.ov = overlays; this.viewer = viewer; this.pill = pill || null
+    this.obstacles = obstacles || null   // () => [DOMRect]: the chrome (panels, bars) a label must not show through
     this.group = new THREE.Group(); this.group.name = 'near-labels'; overlays.group.add(this.group)
-    this.pool = []; this.enabled = false; this.last = null; this.count = 0; this.zoomed = false; this._v = new THREE.Vector3(); this._t = 0
+    this.pool = []; this.enabled = false; this.last = null; this.count = 0; this.zoomed = false; this._v = new THREE.Vector3(); this._p = new THREE.Vector3(); this._t = 0
     let at = 0
     const onMove = () => {
       const now = performance.now()
@@ -49,11 +50,28 @@ export class NearLabels extends THREE.EventDispatcher {
   update(force = false) {
     const sets = this.enabled ? this.sets() : []
     const ctl = this.viewer.controls, tgt = ctl.getTarget(this._v), zoomed = ctl.distance < LABEL_DIST_KM
-    const key = `${sets.join('.')}|${zoomed}|${this.ov.year}|${this.ov.showPlanned}`
+    const key = `${sets.join('.')}|${zoomed}|${this.ov.year}|${this.ov.showPlanned}|${this.cap()}`
     this._pill(sets, zoomed)
-    if (!force && this.last && this.last.key === key && Math.hypot(tgt.x - this.last.x, tgt.y - this.last.y) < LABEL_MOVE_KM) return
+    if (!force && this.last && this.last.key === key && Math.hypot(tgt.x - this.last.x, tgt.y - this.last.y) < LABEL_MOVE_KM) { this.clip(); return }
     this.last = { key, x: tgt.x, y: tgt.y }; this.zoomed = zoomed
     this._place(zoomed && sets.length ? this._candidates(sets, tgt.x, tgt.y) : [])
+  }
+  /** The label cap for the view: 250 up to a 10 km wide view, fewer as the view widens (40 from about 25 km), so a wide view is not papered with pills. */
+  cap() { const w = this.viewWidthKm(); return w <= 10 ? LABEL_CAP : Math.max(40, Math.round(LABEL_CAP * (10 / w) ** 2)) }
+  /** Labels whose screen position falls under a panel, the top bar or the HUD get the class under (hidden), so none shows through the glass. */
+  clip() {
+    if (!this.count) return
+    const rects = this.obstacles ? this.obstacles() : []
+    const cam = this.viewer.camera, box = this.viewer.container.getBoundingClientRect()
+    cam.updateMatrixWorld()
+    for (let k = 0; k < this.count; k++) {
+      const o = this.pool[k]; if (!o.visible) continue
+      const v = o.getWorldPosition(this._p).project(cam)
+      const sx = box.left + (v.x + 1) / 2 * box.width, sy = box.top + (1 - v.y) / 2 * box.height
+      let under = false
+      for (const r of rects) if (sx >= r.left && sx <= r.right && sy >= r.top && sy <= r.bottom) { under = true; break }
+      o.element.classList.toggle('under', under)
+    }
   }
   /** Visible points of the sets within 9 km of (x, y), nearest first, capped. */
   _candidates(sets, x, y) {
@@ -71,23 +89,44 @@ export class NearLabels extends THREE.EventDispatcher {
       }
     }
     out.sort((a, b) => a.d2 - b.d2)
-    return out.length > LABEL_CAP ? out.slice(0, LABEL_CAP) : out
+    const cap = this.cap()
+    return out.length > cap ? out.slice(0, cap) : out
   }
   _place(list) {
     const P = this.ov.data.points
-    while (this.pool.length < list.length) {
+    // deconfliction, as the explorer's labeler drops colliding labels: nearest first, a label whose box (text width, the
+    // 18 px band above its leader) would overlap one already placed is left out of this rebuild
+    const cam = this.viewer.camera, cw = this.viewer.container.clientWidth, ch = this.viewer.container.clientHeight
+    cam.updateMatrixWorld(); this.group.updateWorldMatrix(true, false)
+    const boxes = [], keep = []
+    for (const c of list) {
+      const S = P[c.key], z = this.ov.groundKm(S.x[c.i], S.y[c.i]) + 0.03
+      const text = c.key === 'csg' ? ((S.name && S.name(c.i)) || `Well ${c.i + 1}`) : `RN: ${S.rn[c.i]}`
+      const v = this.group.localToWorld(this._p.set(S.x[c.i], S.y[c.i], z)).project(cam)
+      if (v.z < 1) {   // in front of the camera: it has a box to keep clear
+        const sx = (v.x + 1) / 2 * cw, sy = (1 - v.y) / 2 * ch, w = text.length * 7.5 + 8
+        const box = { l: sx - w / 2, r: sx + w / 2, t: sy - 40, b: sy - 22 }
+        let hit = false
+        for (const o of boxes) if (box.l < o.r && box.r > o.l && box.t < o.b && box.b > o.t) { hit = true; break }
+        if (hit) continue
+        boxes.push(box)
+      }
+      keep.push({ c, text, z })
+    }
+    while (this.pool.length < keep.length) {
       const el = document.createElement('div'); el.className = 'near-label'; el.innerHTML = '<span></span>'
       const o = new CSS2DObject(el); o.visible = false; this.group.add(o); this.pool.push(o)
     }
-    list.forEach((c, k) => {
+    keep.forEach(({ c, text, z }, k) => {
       const o = this.pool[k], S = P[c.key]
       o.element.className = `near-label ${c.key}`
-      o.element.firstChild.textContent = c.key === 'csg' ? ((S.name && S.name(c.i)) || `Well ${c.i + 1}`) : `RN: ${S.rn[c.i]}`
+      o.element.firstChild.textContent = text
       o.userData = { key: c.key, index: c.i }
-      o.position.set(S.x[c.i], S.y[c.i], this.ov.groundKm(S.x[c.i], S.y[c.i]) + 0.03); o.visible = true
+      o.position.set(S.x[c.i], S.y[c.i], z); o.visible = true
     })
-    for (let k = list.length; k < this.pool.length; k++) this.pool[k].visible = false
-    this.count = list.length
+    for (let k = keep.length; k < this.pool.length; k++) this.pool[k].visible = false
+    this.count = keep.length
+    this.clip()
     this.dispatchEvent({ type: 'labels', count: this.count })
     this.viewer.requestRender()
   }
