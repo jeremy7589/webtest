@@ -69,6 +69,11 @@ export async function find(textOrSuggestion, { signal } = {}) {
   const j = await getJson(`${GEOCODER}/findAddressCandidates?${p}`, { signal })
   const c = (j.candidates || [])[0]
   if (!c || !c.location || !Number.isFinite(c.location.x) || !Number.isFinite(c.location.y)) return null
+  // a state or country centroid for a place the geocoder does not know is not a find (the state suffix invites it): say nothing was found
+  const type = String((c.attributes || {}).Addr_type || ''), address = String(c.address || ''), head = address.split(',')[0].trim()
+  const broad = /^(Region|Country|Territory|Subregion)$/i.test(type) || /^(Queensland|Australia)$/i.test(head)
+  if (broad && !(head && norm(text).includes(norm(head)))) return null
+  if (!s.magicKey && Number.isFinite(c.score) && c.score < 75) return null
   return { label: c.address || text, lon: c.location.x, lat: c.location.y, source: 'arcgis', score: c.score }
 }
 

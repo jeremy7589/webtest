@@ -84,7 +84,7 @@ export class AreaStats {
       const name = names[P.form[i]] || 'Unknown', vol = key === 'csg' ? P.sum[i] : P.ml[i]
       const v = vol > 0 ? vol : 0; byForm.set(name, (byForm.get(name) || 0) + v); total += v
     }
-    const forms = [...byForm.entries()].sort((a, b) => b[1] - a[1]).map(([name, vol], r) => ({ name, vol, pct: total > 0 ? vol / total * 100 : 0, color: swatchColor(key, r) }))
+    const forms = [...byForm.entries()].filter(e => e[1] > 0).sort((a, b) => b[1] - a[1]).map(([name, vol], r) => ({ name, vol, pct: total > 0 ? vol / total * 100 : 0, color: swatchColor(key, r) }))
     return { key, idx, total, forms, ...this.figures(key, idx, null) }
   }
   /**

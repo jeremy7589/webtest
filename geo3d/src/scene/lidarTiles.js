@@ -75,12 +75,29 @@ export class LidarTiles extends THREE.EventDispatcher {
   fetchTile(service, row, col, { signal } = {}) {
     const key = `${service}/${row}/${col}`
     if (this.cache.has(key)) { const v = this.cache.get(key); this.cache.delete(key); this.cache.set(key, v); return Promise.resolve(v) }
-    if (this.inflight.has(key)) return this.inflight.get(key)
-    const p = this._slot(() => this._fetchDecode(service, row, col, signal), signal)
-      .then(tile => { this._store(key, tile); return tile }, (err) => { if (err && err.name === 'AbortError') throw err; this._failed(err); return null })
-      .finally(() => this.inflight.delete(key))
-    this.inflight.set(key, p)
-    return p
+    // one fetch per tile however many samplers want it: the fetch has its own controller, aborted only when every sharer has gone
+    let entry = this.inflight.get(key)
+    if (!entry) {
+      const ctl = new AbortController()
+      entry = { ctl, sharers: 0, promise: null }
+      entry.promise = this._slot(() => this._fetchDecode(service, row, col, ctl.signal), ctl.signal)
+        .then(tile => { this._store(key, tile); return tile }, (err) => { if (err && err.name === 'AbortError') throw err; this._failed(err); return null })
+        .finally(() => this.inflight.delete(key))
+      this.inflight.set(key, entry)
+    }
+    return this._share(entry, signal)
+  }
+  /** One caller's view of a shared fetch: its own AbortError on its own signal, while the other callers keep their tile. */
+  _share(entry, signal) {
+    entry.sharers++
+    if (!signal) return entry.promise
+    if (signal.aborted) { entry.sharers--; return Promise.reject(abortError()) }
+    return new Promise((resolve, reject) => {
+      let settled = false
+      const onAbort = () => { if (settled) return; settled = true; entry.sharers--; if (entry.sharers <= 0) entry.ctl.abort(); reject(abortError()) }
+      signal.addEventListener('abort', onAbort, { once: true })
+      entry.promise.then(v => { if (settled) return; settled = true; signal.removeEventListener('abort', onAbort); resolve(v) }, e => { if (settled) return; settled = true; signal.removeEventListener('abort', onAbort); reject(e) })
+    })
   }
   _slot(fn, signal) { return new Promise((resolve, reject) => { this.queue.push({ fn, signal, resolve, reject }); this._pump() }) }
   _pump() {

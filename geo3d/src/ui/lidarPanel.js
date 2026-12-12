@@ -106,9 +106,9 @@ export class LidarPanel {
     }
     for (const [k, fn] of Object.entries(this._onLidar)) this.lidar.addEventListener(k, fn)
     // the Generate button and its status follow the view width: at rest, and throttled while the camera moves
-    this._onRest = () => this._syncGenerateButton()
+    this._onRest = () => { this._syncGenerateButton(); this._syncLabelDistance() }
     let lastSync = 0
-    this._onUpdate = () => { const now = performance.now(); if (now - lastSync > 300) { lastSync = now; this._syncGenerateButton() } }
+    this._onUpdate = () => { const now = performance.now(); if (now - lastSync > 300) { lastSync = now; this._syncGenerateButton(); this._syncLabelDistance() } }
     app.viewer.controls.addEventListener('rest', this._onRest)
     app.viewer.controls.addEventListener('update', this._onUpdate)
     this.setMode(this.mode, false)
@@ -426,7 +426,7 @@ export class LidarPanel {
   _setCharted(id, on) {
     if (on) this.charted.add(id); else this.charted.delete(id)
     const cb = this.els.caps.querySelector(`input[data-chart="${id}"]`); if (cb) cb.checked = on
-    this._syncCount(); this._renderStrip()
+    this._syncCount(); this._renderStrip(); this._touchUrl()
     if (this.transect) this._sampleTransect()   // newly charted captures are sampled; the dock re-renders
     else this._renderDock()
   }
@@ -438,7 +438,7 @@ export class LidarPanel {
     else if (which === 'ends') ids = [byDate[0].id, byDate[byDate.length - 1].id]
     this.charted = new Set(ids)
     this.els.caps.querySelectorAll('input[data-chart]').forEach(cb => { cb.checked = this.charted.has(cb.dataset.chart) })
-    this._syncCount(); this._renderStrip()
+    this._syncCount(); this._renderStrip(); this._touchUrl()
     if (this.transect) this._sampleTransect(); else this._renderDock()
   }
   /** The capture timeline strip: Nov 2014 to May 2026 with a tick per capture (filled when charted), odd year labels, A and B pins. */
@@ -845,10 +845,10 @@ export class LidarPanel {
   clearMeasure() {
     if (this.app.draw.active) this.app.draw.cancel(); else this.app.draw.clear()
     this.els.measureOut.hidden = true; this.els.measureOut.textContent = ''
-    this.transect = null; this.change.a = this.change.b = null
+    this.transect = null; this.change.a = this.change.b = null; this.change.pending = null
     this.clearMarker()
     if (this.app.borePanel.root.classList.contains('lidar-dock')) this.app.borePanel.hide()
-    this._syncTools()
+    this._syncTools(); this._touchUrl()
   }
   _measureDistance(pts) {
     let horizontal = 0, direct = 0, vertical = null
@@ -868,7 +868,8 @@ export class LidarPanel {
   setTransect(points) {
     if (!points || points.length < 2) return
     this.transect = { points, sample: null, sampled: new Set(), pending: null, done: 0, total: 0 }
-    this.change.a = this.change.b = null
+    this.change.a = this.change.b = null; this.change.pending = null
+    this._touchUrl()
     this._sampleTransect()
   }
   async _sampleTransect() {
@@ -911,7 +912,7 @@ export class LidarPanel {
     if (!this.lidar.isReady) { try { await this.lidar.ready() } catch (e) { toast('Live LiDAR tiles need an internet connection'); return } }
     const [lon, lat] = this._lonLat(x, y)
     const I = { x, y, lon, lat, mga: [x * 1000 + this.app.model.cx, y * 1000 + this.app.model.cy], rows: null, lotplan: undefined, qaqc: this.lidar.pickQaqc(x, y) }
-    this.inspect = I
+    this.inspect = I; this._touchUrl()
     this._placeMarker(x, y)
     this.app.hud.setReadout(`Reading ${this.caps.length} captures at ${lat.toFixed(5)}, ${lon.toFixed(5)}…`)
     this._renderInspectDock()
@@ -940,18 +941,24 @@ export class LidarPanel {
     const z = (this.lidar.heightAt(x, y) ?? this.lidar.groundKm(x, y) * 1000) / 1000
     this.marker.position.set(x, y, z + 0.02); this.marker.visible = true; this.app.viewer.requestRender()
   }
-  clearMarker() { this.inspect = null; if (this.marker) { this.marker.visible = false; this.app.viewer.requestRender() } }
+  clearMarker() { const had = !!this.inspect; this.inspect = null; if (this.marker) { this.marker.visible = false; this.app.viewer.requestRender() } if (had) this._touchUrl() }
 
   // ------------------------------------------------------------------ go to coordinates and search (D15.4, D15.5)
   /** "lat, lon" (WGS84, swapped when entered the other way) or "E N" (MGA zone 55 when both exceed 10,000). */
   goTo(text) {
     const nums = String(text || '').match(/-?\d+(?:\.\d+)?/g); if (!nums || nums.length < 2) { toast('Enter latitude and longitude, for example -26.6178, 150.1852'); return }
-    let a = Number(nums[0]), b = Number(nums[1]), lon, lat
+    let a = Number(nums[0]), b = Number(nums[1]), lon, lat, south = false
     if (Math.abs(a) > 10000 && Math.abs(b) > 10000) { if (a > b) [a, b] = [b, a]; [lon, lat] = toLonLat(a, b) }
-    else { if (Math.abs(a) > 90 && Math.abs(b) <= 90) [a, b] = [b, a]; lat = a; lon = b }
+    else {
+      if (Math.abs(a) > 90 && Math.abs(b) <= 90) [a, b] = [b, a]   // a reversed pair is swapped, as the Explorer swaps it
+      if (Math.abs(a) > 90 || Math.abs(b) > 180) { toast('Those coordinates are out of range.'); return }
+      lat = a; lon = b
+      // a northern latitude over Australia's longitudes is a dropped minus sign: read it as south
+      if (lat >= 10 && lat <= 45 && lon >= 110 && lon <= 160) { lat = -lat; south = true }
+    }
     if (!(lat <= -10 && lat >= -45 && lon >= 110 && lon <= 160)) { toast('Those coordinates are outside Australia. Use WGS84 decimal degrees, latitude then longitude.'); return }
     this.flyTo(lon, lat, 6)
-    toast(`Moved to ${lat.toFixed(5)}, ${lon.toFixed(5)} · WGS84`)
+    toast(`Moved to ${lat.toFixed(5)}, ${lon.toFixed(5)} · WGS84${south ? ' (latitude read as south)' : ''}`)
   }
   flyTo(lon, lat, dist = 6, el = 50) {
     const [x, y] = this._sceneKm(lon, lat)
@@ -1032,7 +1039,7 @@ export class LidarPanel {
   _offline() { /* the layer toasts the connection message once; sampling shows no data until it returns */ }
 
   // ------------------------------------------------------------------ exaggeration, state, exports (D15.8)
-  syncExag() { const e = this.app.state.exag; this.els.exag.querySelectorAll('[data-exag]').forEach(b => b.classList.toggle('active', Number(b.dataset.exag) === e)) }
+  syncExag() { const e = this.app.state.exag; this.els.exag.querySelectorAll('[data-exag]').forEach(b => b.classList.toggle('active', Number(b.dataset.exag) === e)); if (this.els.exagNow) this.els.exagNow.textContent = fin(e) ? `${e}×` : '' }
   /** The tab's state for the session file and the URL. */
   getState() {
     const L = this.lidar
@@ -1082,13 +1089,26 @@ export class LidarPanel {
     downloadText(`lidar-analysis-${Date.now()}.json`, JSON.stringify(out), 'application/json')
     toast('Analysis exported')
   }
-  /** URL keys (D10.3 item 7): ld=<mode>,<opacity>,<pair>, lf=1, lq=1, lm=adv. */
+  /**
+   * URL keys (D10.3 item 7): ld=<mode>,<opacity>,<pair>, lf=1, lq=1, lm=adv; and the analysis itself:
+   * lg=<style>,<size m>,<lon>,<lat>,<capture ids joined by .> (the generated surface or pair), lc=<solid>,<ghost %>,
+   * lt=<lon,lat_lon,lat...> (the transect), lp=<lon,lat> (the read point), lx=<charted ids joined by .> when not every capture is charted.
+   */
   stateForUrl(q) {
     const L = this.lidar
     if (L.drape.mode !== 'off') q.set('ld', `${L.drape.mode},${Math.round(L.drape.opacity * 100)},${L.drape.pair}`)
     if (L.footprintsOn) q.set('lf', '1')
     if (L.qaqcOn) q.set('lq', '1')
     if (this.mode === 'adv') q.set('lm', 'adv')
+    const ps = L.getState().patches.filter(Boolean)
+    if (ps.length) {
+      const p = ps[0], [lon, lat] = this._lonLat(p.centre[0], p.centre[1])
+      q.set('lg', `${p.style},${p.size},${lon.toFixed(5)},${lat.toFixed(5)},${ps.map(x => x.capture).join('.')}`)
+      if (ps.length === 2) q.set('lc', `${L.compare.solid},${L.compare.ghost}`)
+    }
+    if (this.transect) q.set('lt', this.transect.points.map(([x, y]) => this._lonLat(x, y).map(v => v.toFixed(5)).join(',')).join('_'))
+    if (this.inspect) q.set('lp', this._lonLat(this.inspect.x, this.inspect.y).map(v => v.toFixed(5)).join(','))
+    if (this.caps.length) { const avail = this.caps.filter(c => c.available !== false); if (avail.some(c => !this.charted.has(c.id))) q.set('lx', [...this.charted].join('.')) }
   }
   applyUrl(q) {
     if (q.get('lm') === 'adv') this.setMode('adv', false)
@@ -1096,10 +1116,37 @@ export class LidarPanel {
     if (ld) { const [mode, op, pair] = ld.split(','); this.lidar.setDrape(mode, { opacity: fin(Number(op)) ? Number(op) / 100 : undefined, pair: fin(Number(pair)) ? Number(pair) : undefined }) }
     if (q.get('lf') === '1') this.lidar.setFootprints(true)
     if (q.get('lq') === '1') this.lidar.setQaqc(true)
+    const u = { lg: q.get('lg'), lc: q.get('lc'), lt: q.get('lt'), lp: q.get('lp'), lx: q.get('lx') }
+    if (u.lg || u.lt || u.lp || u.lx) { this._urlLoad = u; this._applyUrlLoad() }
+  }
+  /** The shared analysis: the catalogue first, then the charted set, the surface or pair (at its own centre), the transect and the point. */
+  async _applyUrlLoad() {
+    const u = this._urlLoad; if (!u) return; this._urlLoad = null
+    try { if (!this.lidar.isReady) await this.lidar.ready() } catch (e) { return }
+    this._onReady(); if (!this.caps.length) return
+    const pair = (s) => { const v = String(s || '').split(',').map(Number); return v.length === 2 && v.every(fin) ? v : null }
+    if (u.lx) {
+      const ids = u.lx.split('.').filter(id => this.byId[id])
+      if (ids.length) { this.charted = new Set(ids); this.els.caps.querySelectorAll('input[data-chart]').forEach(cb => { cb.checked = this.charted.has(cb.dataset.chart) }); this._syncCount(); this._renderStrip() }
+    }
+    if (u.lg) {
+      const [style, size, lon, lat, caps] = u.lg.split(','), ids = String(caps || '').split('.').filter(id => this.byId[id] && this.byId[id].available !== false)
+      const at = fin(Number(lon)) && fin(Number(lat)) ? this._sceneKm(Number(lon), Number(lat)) : null
+      if (ids.length && ids.length <= 2 && at) {
+        await new Promise(r => setTimeout(r, 1200))   // the camera in the address lands first
+        if (this.app.appMode === 'explore') {
+          await this.generate({ captures: ids, size: CELL_FOR[Number(size)] ? Number(size) : undefined, style: STYLE_NAMES[style] ? style : undefined, centre: at })
+          const c = u.lc ? u.lc.split(',') : null
+          if (c && c.length === 2 && this.lidar.patches.A && this.lidar.patches.B) this.lidar.setCompare(this.lidar.patches.A, this.lidar.patches.B, { solid: c[0] === 'B' ? 'B' : 'A', ghost: fin(Number(c[1])) ? Number(c[1]) : this.lidar.compare.ghost })
+        }
+      }
+    }
+    if (u.lt) { const pts = u.lt.split('_').map(pair).filter(Boolean).map(([lon, lat]) => this._sceneKm(lon, lat)); if (pts.length >= 2) this.setTransect(pts) }
+    const lp = pair(u.lp); if (lp) { const [x, y] = this._sceneKm(lp[0], lp[1]); this.readPoint(x, y) }
   }
   reset() {
     if (this._abort) this._abort.abort(); if (this._heatAbort) this._heatAbort.abort()
-    this.transect = null; this.change.a = this.change.b = null; this.heat.result = null; this.heat.area = null; this.heat.grids = null; this.heat.gridKey = ''
+    this.transect = null; this.change.a = this.change.b = null; this.change.pending = null; this.heat.result = null; this.heat.area = null; this.heat.grids = null; this.heat.gridKey = ''
     this.clearMarker(); this.els.measureOut.hidden = true
     for (const s of ['A', 'B']) if (this.labels[s]) this.labels[s].visible = false
     this._syncDrapeUi(); this._syncStatus(); this._renderLegend(); this._syncHeatControls(); this.els.hmResult.hidden = true; this.els.hmClear.hidden = true
@@ -1112,6 +1159,8 @@ export class LidarPanel {
 
   // ------------------------------------------------------------------ the dock: transect charts in the detail panel
   _dock() { const bp = this.app.borePanel; bp.body.innerHTML = ''; return bp }
+  /** Chart width from the dock body (18 px padding each side), 300 to 560; the design width when the panel has no layout yet. */
+  _chartWidth() { const b = this.app.borePanel.body, w = b ? b.getBoundingClientRect().width : 0; return w > 0 ? Math.max(300, Math.min(560, Math.floor(w) - 36)) : 560 }
   _renderDock() { if (this.transect) this._renderTransectDock(); else if (this.inspect) this._renderInspectDock() }
   _dockMeta() {
     const T = this.transect; if (!T) return
@@ -1196,23 +1245,27 @@ export class LidarPanel {
     if (!S) { div('bp-note', T.pending ? `Sampling ${T.total} captures along the transect…` : 'The transect could not be sampled. Check the connection and press Sample.'); return }
     // Chart 1
     div('ld-dh', `<h4>Elevation along the transect</h4><small>one line per LiDAR capture · same transect</small>`)
-    if (ids.length) body.appendChild(profileChart({ dist: S.dist, length: S.length, lines: ids.map(id => ({ id, label: this.label(id), short: this.short(id), color: this.byId[id].color, z: S.z[id] })) }))
+    const W = this._chartWidth()
+    if (ids.length) body.appendChild(profileChart({ dist: S.dist, length: S.length, width: W, lines: ids.map(id => ({ id, label: this.label(id), short: this.short(id), color: this.byId[id].color, z: S.z[id] })) }))
     else div('bp-note', 'No capture is on the charts. Tick one above.')
     if (T.pending) div('bp-note ld-sampling', `Sampling ${T.total - T.done} more capture${T.total - T.done === 1 ? '' : 's'}…`)
     // the change block
     const sampledIds = this.byDate.filter(c => c.available !== false).map(c => c.id)
     const opt = (sel) => sampledIds.map(id => `<option value="${id}"${id === sel ? ' selected' : ''}>${esc(this.label(id))}${T.sampled.has(id) ? '' : ' (not sampled)'}</option>`).join('')
+    const P = this.change.pending, cur = P || { a: this.change.a, b: this.change.b }   // with Update automatically off, a new A or B waits for Sample
     div('ld-dh', `<h4>Elevation change</h4><small>B − A along the transect</small>`)
-    const ctl = div('ld-chg-ctls', `<div class="row gap"><label class="ctl grow"><span><b class="ld-tag a">A</b> · reference</span><select class="ld-select" data-chg="a">${opt(this.change.a)}</select></label><label class="ctl grow"><span><b class="ld-tag b">B</b> · comparison</span><select class="ld-select" data-chg="b">${opt(this.change.b)}</select></label></div>
+    const ctl = div('ld-chg-ctls', `<div class="row gap"><label class="ctl grow"><span><b class="ld-tag a">A</b> · reference</span><select class="ld-select" data-chg="a">${opt(cur.a)}</select></label><label class="ctl grow"><span><b class="ld-tag b">B</b> · comparison</span><select class="ld-select" data-chg="b">${opt(cur.b)}</select></label></div>
       <div class="row gap wrap"><label class="ctl ld-thrctl" title="${THRESHOLD_TITLE}"><span>Change threshold (m)</span><input type="number" class="ld-input" data-chg="thr" step="0.01" min="0" value="${this.change.threshold}" /></label><label class="tog sm"><input type="checkbox" data-chg="auto"${this.change.auto ? ' checked' : ''} /><span>Update automatically</span></label><button type="button" class="chip xs" data-chg="sample">Sample</button></div>
       <div class="seg sm ld-chgview"><button type="button" data-view="dz"${this.change.view === 'dz' ? ' class="active"' : ''}>Elevation change</button><button type="button" data-view="slope"${this.change.view === 'slope' ? ' class="active"' : ''}>Slope along the line</button></div>`)
-    const sampleNow = () => { this._sampleTransect() }
-    ctl.querySelector('[data-chg="a"]').addEventListener('change', (e) => { this.change.a = e.target.value; if (this.change.auto) sampleNow(); else this._renderDock() })
-    ctl.querySelector('[data-chg="b"]').addEventListener('change', (e) => { this.change.b = e.target.value; if (this.change.auto) sampleNow(); else this._renderDock() })
+    const sampleNow = () => { const q = this.change.pending; if (q) { this.change.a = q.a; this.change.b = q.b; this.change.pending = null } this._sampleTransect() }
+    const pick = (k, v) => { if (this.change.auto) { this.change[k] = v; this.change.pending = null; sampleNow() } else { this.change.pending = { ...cur, [k]: v }; this._renderDock() } }
+    ctl.querySelector('[data-chg="a"]').addEventListener('change', (e) => pick('a', e.target.value))
+    ctl.querySelector('[data-chg="b"]').addEventListener('change', (e) => pick('b', e.target.value))
     ctl.querySelector('[data-chg="thr"]').addEventListener('change', (e) => { const v = Number(e.target.value); if (v >= 0) { this.change.threshold = v; this._syncHeatControls(); this._renderDock() } })
-    ctl.querySelector('[data-chg="auto"]').addEventListener('change', (e) => { this.change.auto = e.target.checked })
+    ctl.querySelector('[data-chg="auto"]').addEventListener('change', (e) => { this.change.auto = e.target.checked; if (this.change.auto && this.change.pending) sampleNow() })
     ctl.querySelector('[data-chg="sample"]').addEventListener('click', sampleNow)
     ctl.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => { this.change.view = b.dataset.view; this._renderDock() }))
+    if (P) div('bp-note ld-pending', 'A or B changed: press Sample to update the chart.')
     const C = this._changeStats()
     const tile = (k, v, sub) => `<div class="ld-tile"><span>${k}</span><b>${v}</b>${sub ? `<small>${sub}</small>` : ''}</div>`
     if (!C) div('bp-note', this.change.a && this.change.b && (!T.sampled.has(this.change.a) || !T.sampled.has(this.change.b)) ? 'A or B is not sampled yet: press Sample, or turn on Update automatically.' : 'Draw a transect, then the difference B − A is sampled here. Negative values mean B is lower than A.')
@@ -1220,11 +1273,11 @@ export class LidarPanel {
     else {
       const caution = C.flat.map(f => `Caution: ${this.short(f.id)} is perfectly flat over ${fmtDist(f.run.length)} (longest stretch from ${fmtDist(f.run.from)}). Flat stretches are usually water surfaces or filled voids, so elevation and slope changes there are not ground movement.`).join(' ')
       if (this.change.view === 'dz') {
-        body.appendChild(changeChart({ dist: S.dist, length: S.length, values: C.diff, threshold: this.change.threshold, labelA: this.short(C.a), labelB: this.short(C.b) }))
+        body.appendChild(changeChart({ dist: S.dist, length: S.length, width: W, values: C.diff, threshold: this.change.threshold, labelA: this.short(C.a), labelB: this.short(C.b) }))
         div('ld-tiles', [tile('Mean change', `${signed(C.mean, 3)} m`), tile('Median', `${signed(C.median, 3)} m`), tile('Minimum change', `${signed(C.min, 3)} m`, `at ${fmtDist(C.minAt)}`), tile('Maximum change', `${signed(C.max, 3)} m`, `at ${fmtDist(C.maxAt)}`), tile(`Lowered ≥ ${this.change.threshold} m`, pct(C.loweredPct, 1), 'of valid samples'), tile('Both captures cover', pct(C.coverPct, 1), 'of sample positions')].join(''))
         div('bp-note', `${caution ? `<b>${esc(caution)}</b> ` : ''}${esc(this.label(C.b))} minus ${esc(this.label(C.a))}. ${C.valid}/${C.n} paired samples, spacing ≈ ${C.spacing.toFixed(1)} m. Source grids are nominal 1 m DEMs read at ${CELL_FOR[2000]} m or finer. ${Date.parse(this.byId[C.b].mid) < Date.parse(this.byId[C.a].mid) ? 'Negative = B lower than A (B is the earlier capture).' : 'Negative = B lower than A.'} Threshold is a display filter, not survey uncertainty.`)
       } else {
-        body.appendChild(slopeChart({ dist: S.dist, length: S.length, lines: [{ label: `A · ${this.short(C.a)}`, color: A_COLOR, values: C.slopeA }, { label: `B · ${this.short(C.b)}`, color: B_COLOR, values: C.slopeB }] }))
+        body.appendChild(slopeChart({ dist: S.dist, length: S.length, width: W, lines: [{ label: `A · ${this.short(C.a)}`, color: A_COLOR, values: C.slopeA }, { label: `B · ${this.short(C.b)}`, color: B_COLOR, values: C.slopeB }] }))
         div('ld-tiles', [tile(`Mean slope A (${this.short(C.a)})`, `${num(C.meanSlopeA, 2)} % (${num(deg(C.meanSlopeA), 2)}°)`), tile(`Mean slope B (${this.short(C.b)})`, `${num(C.meanSlopeB, 2)} % (${num(deg(C.meanSlopeB), 2)}°)`), tile('Steepest on B', `${num(Math.abs(C.steep), 2)} %`, `at ${fmtDist(C.steepAt)}`), tile('End-to-end grade A → B', `${signed(C.gradeA, 3)} % → ${signed(C.gradeB, 3)} %`, `over ${fmtDist(C.gradeOver)}`), tile('Change in end-to-end grade', `${signed(C.gradeB - C.gradeA, 3)} %`), tile('Largest local change in slope', `${signed(C.jump, 2)} %`, `at ${fmtDist(C.jumpAt)}`)].join(''))
         div('bp-note', `${caution ? `<b>${esc(caution)}</b> ` : ''}Slope is the rise along the line in % over ≈ ${(2 * C.spacing).toFixed(0)} m; the end-to-end grade is the overall fall between the first and last positions both captures cover, the figure that matters for drainage and irrigation layouts.`)
       }
@@ -1236,7 +1289,7 @@ export class LidarPanel {
     c2.querySelector('[data-common]').addEventListener('change', (e) => { this.chart2.common = e.target.checked; this._renderDock() })
     const Q = this._chart2Stats()
     if (Q && Q.points.length) {
-      c2.appendChild(timeChart({ points: Q.points, fit: Q.fit }))
+      c2.appendChild(timeChart({ points: Q.points, fit: Q.fit, width: W }))
       const tiles = document.createElement('div'); tiles.className = 'ld-tiles'
       tiles.innerHTML = [tile('Net elevation change', `${signed(Q.net, 3)} m`), tile('Average change', `${signed(Q.rate, 4)} m/year`), `<div class="ld-tile"><span>Trend</span><b class="ld-badge ${Q.trend === 'Lower elevation' ? 'low' : Q.trend === 'Higher elevation' ? 'high' : ''}">${Q.trend}</b></div>`, tile('Compared', `${esc(Q.first)} → ${esc(Q.last)}`, fin(Q.years) ? `${Q.years.toFixed(1)} years` : ''), tile('Linear fit, all captures', `${signed(Q.fitPerYear, 4)} m/year`, fin(Q.r2) ? `r² ${Q.r2.toFixed(2)}` : ''), tile('Captures used', `${Q.used} of ${Q.total}`, `${Q.excluded.length} excluded`)].join('')
       c2.appendChild(tiles)
@@ -1251,7 +1304,7 @@ export class LidarPanel {
     const act = div('row gap wrap ld-dock-actions')
     const mk = (label, fn, cls = 'chip xs') => { const b = document.createElement('button'); b.type = 'button'; b.className = cls; b.textContent = label; b.addEventListener('click', fn); act.appendChild(b) }
     mk('Zoom to transect', () => { const xs = T.points.map(p => p[0]), ys = T.points.map(p => p[1]), cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2; this.app.cameraTo({ x: cx, y: cy, z: this.app._groundZ(cx, cy), dist: Math.max(1.5, S.length / 1000 * 1.6), az: 160, el: 50 }) })
-    mk('Download CSV', () => this.downloadTransectCsv())
+    mk('Download CSV', () => this.downloadTransectCsv(), 'chip xs adv-only')
     mk('Clear', () => this.clearMeasure())
     this._renderServices()   // the data pane quotes each capture's coverage on the transect
   }
@@ -1280,7 +1333,8 @@ export class LidarPanel {
         const cls = (v) => fin(v) ? (v < -0.005 ? ' class="fall"' : v > 0.005 ? ' class="rise"' : '') : ''
         const slope = fin(r.slope) ? `<span title="${deg(r.slope).toFixed(2)}° · falls towards ${compass(r.aspect)} (${fin(r.aspect) ? r.aspect.toFixed(0) : '·'}°)">${r.slope.toFixed(2)} ${compass(r.aspect)}</span>` : '·'
         return `<tr><td><i style="background:${r.color}"></i>${esc(r.label)}</td><td>${fin(r.z) ? r.z.toFixed(2) : 'no data'}</td><td${cls(r.dPrev)}>${signed(r.dPrev)}</td><td${cls(r.dFirst)}>${signed(r.dFirst)}</td><td>${slope}</td></tr>` }).join('')}</tbody>`
-      body.appendChild(t)
+      const wrap = document.createElement('div'); wrap.className = 'ld-tablewrap'; wrap.appendChild(t)   // scrolls sideways on a narrow screen
+      body.appendChild(wrap)
       const note = document.createElement('p'); note.className = 'bp-note'
       note.textContent = n === 0 && this.lidar.tiles && this.lidar.tiles.offline ? 'Live LiDAR tiles need an internet connection: no capture could be read here. Try again when the connection is back.' : SLOPE_NOTE
       body.appendChild(note)

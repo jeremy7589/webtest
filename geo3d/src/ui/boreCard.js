@@ -6,7 +6,7 @@ import { CAT_COLORS } from '../scene/palette.js'
 import { CAT_LABELS } from './dataPanel.js'
 import { drawdownChart, svgToPng } from './charts.js'
 import { milestones, chartSentence, yearRows, csvText, fmtDate, TRIGGER_M } from '../data/drawdown.js'
-import { QLD_BORE, fmtTrigger, fmtMaxDate, DATA_VINTAGE } from './boreSearch.js'
+import { QLD_BORE, fmtTrigger, fmtMaxDate, DATA_VINTAGE, shortBadge } from './boreSearch.js'
 import { copyText, downloadText, downloadBlob, toast, popover } from './util.js'
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
@@ -46,7 +46,7 @@ export const TEXT = {
     foot: "OGIA's records may lag the company's. Contact OGIA if you believe a step has been completed.",
   },
   chart: { none: "No prediction timeseries is published for this bore. OGIA's assessment is based on the figures above.", checking: 'Checking for a prediction timeseries…' },
-  caption: 'Band = 5th to 95th percentile of OGIA model runs; values are whole metres; model steps are monthly to 2025, quarterly to about 2070, coarser after.',
+  caption: "Band = 5th to 95th percentile of OGIA model runs; values are whole metres; model steps are monthly to 2025, quarterly to about 2070, coarser after. The chart reads OGIA's modelled P50 series; the dates in the tiles above come from OGIA's register, so they can differ.",
   help: {
     steps: [
       'Type your bore\'s registration number (RN) and press Enter, or search an address to list bores nearby, or click a bore on the map.',
@@ -86,6 +86,8 @@ export const fmtM = (v) => { v = Math.abs(+v || 0); if (v === 0) return 'none pr
 export const term = (key, text) => GLOSSARY[key] ? `<button type="button" class="term" data-term="${esc(key)}">${esc(text)}</button>` : esc(text)
 const isAbandoned = (a) => /^(Abandoned and destroyed|Abandoned but usable|Could not be found)$/i.test(a.Bore_status || '')
 const isMismatch = (a) => a.UWIR_2021_category === 'Not predicted to be impacted' && !!a.UWIR25_cat && a.UWIR25_cat !== 'Not listed'
+/** The verdict tones as dot colours (the .bc-verdict palette). */
+const TONE_COLOR = { red: '#ff6b6b', amber: '#ffab40', blue: '#4cc9f0', grey: '#9aa5b5', green: '#74c69d' }
 /** The owner's verdictOf from the UWIR 2025 fields. */
 export function verdictOf(a) {
   const st = a.UWIR25_impact_status, meta = st && TEXT.status[st]
@@ -156,7 +158,9 @@ export class BoreCard {
     this.series = this.app.boreSeries ? this.app.boreSeries.series(a.RN) : null
     this.ms = this.series ? milestones(this.series, TRIGGER_M) : null
     const u21 = (P.u21 || P.cat)[i]
-    const body = bp.open({ title: String(a.RN), colour: CAT_COLORS[u21] || '#7b8794', sub: CAT_LABELS[a.UWIR25_cat] || a.UWIR25_cat || 'not listed', cls: 'register' })
+    // the line under the number carries the verdict (keyed by the UWIR 2025 impact status, as the heading is), then the listing as context
+    const v0 = verdictOf(a), shortText = v0.status === 'No impact predicted' ? 'No impact predicted' : shortBadge(a.UWIR25_impact_status, a.UWIR25_cat).text
+    const body = bp.open({ title: String(a.RN), colour: TONE_COLOR[v0.tone] || CAT_COLORS[u21] || '#7b8794', sub: `${shortText} · listed as ${CAT_LABELS[a.UWIR25_cat] || a.UWIR25_cat || 'not recorded'}`, cls: 'register' })
     bp.title.insertAdjacentHTML('afterbegin', '<small class="bc-eyebrow">Registration number</small>')
     const iaa = a.IAA, laa = a.LAA
     const layer = bp._layerText(P, i)
