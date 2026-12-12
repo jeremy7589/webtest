@@ -90,7 +90,8 @@ export class Columns {
   constructor({ model, viewer, overlay, data, castShadow = true }) {
     this.model = model; this.viewer = viewer; this.overlay = overlay; this.data = data
     this.group = new THREE.Group(); this.group.name = 'columns'
-    this.year = ALL_YEARS; this.showPlanned = false; this.regAffectedOnly = true; this.regByDrilled = false
+    this.year = ALL_YEARS; this.showPlanned = false; this.regByDrilled = false
+    this.regShown = null   // (index) -> bool, the register filter shared with the sprites (overlay.regShown); null draws every bore
     this.baseRadiusKm = 0.12; this.sizeByVolume = false
     this.visible = { csg: false, wu: false, reg: false }
     this.selected = { key: null, index: -1 }
@@ -244,12 +245,13 @@ export class Columns {
   _rebuildReg() {
     const P = this.data.points.reg, H = this.heights.reg, S = this.sets.reg, fn = this.overlay.colourFn('reg')
     const year = this.year, all = year === ALL_YEARS, base = this.baseRadiusKm, sel = this.selected.key === 'reg' ? this.selected.index : -1
+    const shown = this.regShown, minor = P.u21 || P.cat   // bores not predicted to be affected are drawn thinner
     S.begin()
     for (let i = 0, n = P.x.length; i < n; i++) {
-      if (this.regAffectedOnly && P.cat[i] === 0) continue
+      if (shown && !shown(i)) continue
       if (this.regByDrilled && !all && P.drilled && P.drilled[i] > year) continue
       let c = fn(i); if (i === sel) c = _tint.copy(c).lerp(WHITE, 0.55)
-      S.add(i, P.x[i], P.y[i], H.zTop[i], H.h[i], base * (P.cat[i] === 0 ? 0.6 : 1), c)
+      S.add(i, P.x[i], P.y[i], H.zTop[i], H.h[i], base * (minor[i] === 0 ? 0.6 : 1), c)
     }
     S.end()
   }
@@ -286,7 +288,8 @@ export class Columns {
   /** Timeline year 1995..2060, or ALL_YEARS (9999). */
   setYear(y) { if (this.year === y) return; this.year = y; this._rebuild('csg'); this._rebuild('wu'); if (this.regByDrilled) this._rebuild('reg') }
   setShowPlanned(on) { on = !!on; if (this.showPlanned === on) return; this.showPlanned = on; this._rebuild('csg') }
-  setRegFilter(onlyAffected) { onlyAffected = !!onlyAffected; if (this.regAffectedOnly === onlyAffected) return; this.regAffectedOnly = onlyAffected; this._rebuild('reg') }
+  /** The register filter changed (categories, preset, nearby ring or the kept selection): the shown set is rebuilt. */
+  setRegFilter(shownFn) { this.regShown = typeof shownFn === 'function' ? shownFn : null; this._rebuild('reg') }
   /** Tiny option: show register bores only once drilled (year mode). */
   setRegByDrilled(on) { on = !!on; if (this.regByDrilled === on) return; this.regByDrilled = on; this._rebuild('reg') }
   setBaseRadius(km) { const r = Math.min(1, Math.max(0.01, km)); if (this.baseRadiusKm === r) return; this.baseRadiusKm = r; for (const k of SETS) this._rebuild(k) }

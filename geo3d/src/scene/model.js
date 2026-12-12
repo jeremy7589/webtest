@@ -48,6 +48,7 @@ export class GeoModel extends THREE.EventDispatcher {
     this.layers = new Map()
     this.clipPlanes = []
     this.palette = 'formation'
+    this.ghost = false; this.ghostOpacity = 0.12   // ghost: every layer a faint glass block, no depth write, no shadows
     this.lod = null; this.grid = null; this.lodId = null
     const nw = Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 4) - 1))
     this.pool = new WorkerPool(nw)
@@ -100,7 +101,7 @@ export class GeoModel extends THREE.EventDispatcher {
     }
     if (L.mesh) { L.group.remove(L.mesh); L.mesh.geometry.dispose() }
     const mesh = new THREE.Mesh(g, L.material)
-    mesh.castShadow = true; mesh.receiveShadow = true; mesh.userData.k = k; mesh.name = `mesh-${k}`
+    mesh.castShadow = !this.ghost; mesh.receiveShadow = true; mesh.userData.k = k; mesh.name = `mesh-${k}`
     L.mesh = mesh; L.bbox = g.boundingBox; L.counts = res.counts
     L.group.add(mesh)
     this.dispatchEvent({ type: 'layerbuilt', k, counts: res.counts })
@@ -136,9 +137,22 @@ export class GeoModel extends THREE.EventDispatcher {
   solo(k) { for (const L of this.layers.values()) { L.visible = L.k === k; L.group.visible = L.visible } this.dispatchEvent({ type: 'change', what: 'visible' }) }
   setOpacity(k, a) {
     const L = this.layers.get(k); L.opacity = a
-    L.material.opacity = a; L.material.transparent = a < 0.999; L.material.depthWrite = true
-    L.material.needsUpdate = true
+    this._applyOpacity(L)
     this.dispatchEvent({ type: 'change', what: 'opacity', k })
+  }
+  /** Material opacity from the layer's own value and the ghost state (ghost caps it, drops depth write and shadows). */
+  _applyOpacity(L) {
+    const a = this.ghost ? Math.min(L.opacity, this.ghostOpacity) : L.opacity
+    L.material.opacity = a; L.material.transparent = a < 0.999; L.material.depthWrite = !this.ghost
+    L.material.needsUpdate = true
+    if (L.mesh) L.mesh.castShadow = !this.ghost
+  }
+  /** Ghost state for the whole model: every layer at most ghostOpacity, no depth write, no shadows. */
+  setGhost(on, opacity) {
+    if (Number.isFinite(opacity)) this.ghostOpacity = opacity
+    this.ghost = !!on
+    for (const L of this.layers.values()) this._applyOpacity(L)
+    this.dispatchEvent({ type: 'change', what: 'ghost' })
   }
   setHighlight(k, on) { const L = this.layers.get(k); if (L) L.material.userData.uHighlight.value = on ? 1 : 0 }
   /** Current display colour of a layer under the active palette (formation | age | hydro). */
