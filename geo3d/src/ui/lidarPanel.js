@@ -1129,6 +1129,7 @@ export class LidarPanel {
       const ids = u.lx.split('.').filter(id => this.byId[id])
       if (ids.length) { this.charted = new Set(ids); this.els.caps.querySelectorAll('input[data-chart]').forEach(cb => { cb.checked = this.charted.has(cb.dataset.chart) }); this._syncCount(); this._renderStrip() }
     }
+    if (this.app.appMode !== 'explore') return   // the surface, the transect and the point are Explore's; the story keeps its own view
     if (u.lg) {
       const [style, size, lon, lat, caps] = u.lg.split(','), ids = String(caps || '').split('.').filter(id => this.byId[id] && this.byId[id].available !== false)
       const at = fin(Number(lon)) && fin(Number(lat)) ? this._sceneKm(Number(lon), Number(lat)) : null

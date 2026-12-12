@@ -143,7 +143,7 @@ export class BoreSearch {
         <div class="bs-field"><input id="bs-addr" class="ld-input" type="text" autocomplete="off" placeholder="Town, road or property address" aria-autocomplete="list" aria-controls="bs-addr-suggest" aria-expanded="false" />
         <div class="ld-suggest bs-suggest" id="bs-addr-suggest" role="listbox" hidden></div></div>
         <button type="button" class="chip bs-locate" id="bs-locate" title="Use my location" aria-label="Use my location"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="8"/></svg><span class="sr-only">Use my location</span></button>
-        <button type="button" class="chip bs-locate" id="bs-reset" title="Reset view" aria-label="Reset view"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v9.5h13V10"/><path d="M10 19.5v-5h4v5"/></svg><span class="sr-only">Reset view</span></button>
+        <button type="button" class="chip bs-locate" id="bs-home" title="Reset view" aria-label="Reset view"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v9.5h13V10"/><path d="M10 19.5v-5h4v5"/></svg><span class="sr-only">Reset view</span></button>
       </form>
       <details class="bs-start" id="bs-start"${started ? '' : ' open'}>
         <summary>Start here</summary>
@@ -153,7 +153,7 @@ export class BoreSearch {
       </details>
       <div class="bs-notfound" id="bs-notfound" hidden></div>`
     const q = (id) => this.root.querySelector(`#${id}`)
-    this.els = { rnForm: q('bs-rn-form'), rn: q('bs-rn'), go: q('bs-go'), suggest: q('bs-suggest'), err: q('bs-err'), recent: q('bs-recent'), addrForm: q('bs-addr-form'), addr: q('bs-addr'), addrSuggest: q('bs-addr-suggest'), locate: q('bs-locate'), reset: q('bs-reset'), start: q('bs-start'), where: q('bs-where'), notfound: q('bs-notfound') }
+    this.els = { rnForm: q('bs-rn-form'), rn: q('bs-rn'), go: q('bs-go'), suggest: q('bs-suggest'), err: q('bs-err'), recent: q('bs-recent'), addrForm: q('bs-addr-form'), addr: q('bs-addr'), addrSuggest: q('bs-addr-suggest'), locate: q('bs-locate'), home: q('bs-home'), start: q('bs-start'), where: q('bs-where'), notfound: q('bs-notfound') }
     this._renderRecent()
   }
   _wireCard() {
@@ -178,7 +178,7 @@ export class BoreSearch {
     E.addr.addEventListener('blur', () => setTimeout(() => { E.addrSuggest.hidden = true }, 150))
     E.addrSuggest.addEventListener('pointerdown', (e) => { const b = e.target.closest('[data-i]'); if (b) { e.preventDefault(); const s = this.addrSuggestions[Number(b.dataset.i)]; E.addrSuggest.hidden = true; if (s) { E.addr.value = s.label; this.searchAddress(s) } } })
     E.locate.addEventListener('click', () => this.useMyLocation())
-    E.reset.addEventListener('click', () => { this.app.preset('overview'); toast('View reset') })   // the reference map's house button: the opening viewpoint
+    E.home.addEventListener('click', () => { this.app.preset('overview'); toast('View reset') })   // the reference map's house button: the opening viewpoint
     E.start.addEventListener('click', (e) => { const b = e.target.closest('[data-start]'); if (!b) return; const k = b.dataset.start; if (k === 'rn') E.rn.focus(); else if (k === 'addr') E.addr.focus(); else this.useMyLocation() })
     E.notfound.addEventListener('click', (e) => { if (e.target.closest('.bs-nf-close')) E.notfound.hidden = true })
   }
