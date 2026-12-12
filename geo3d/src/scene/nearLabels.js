@@ -94,19 +94,38 @@ export class NearLabels extends THREE.EventDispatcher {
   }
   _place(list) {
     const P = this.ov.data.points
-    while (this.pool.length < list.length) {
+    // deconfliction, as the explorer's labeler drops colliding labels: nearest first, a label whose box (text width, the
+    // 18 px band above its leader) would overlap one already placed is left out of this rebuild
+    const cam = this.viewer.camera, cw = this.viewer.container.clientWidth, ch = this.viewer.container.clientHeight
+    cam.updateMatrixWorld(); this.group.updateWorldMatrix(true, false)
+    const boxes = [], keep = []
+    for (const c of list) {
+      const S = P[c.key], z = this.ov.groundKm(S.x[c.i], S.y[c.i]) + 0.03
+      const text = c.key === 'csg' ? ((S.name && S.name(c.i)) || `Well ${c.i + 1}`) : `RN: ${S.rn[c.i]}`
+      const v = this.group.localToWorld(this._p.set(S.x[c.i], S.y[c.i], z)).project(cam)
+      if (v.z < 1) {   // in front of the camera: it has a box to keep clear
+        const sx = (v.x + 1) / 2 * cw, sy = (1 - v.y) / 2 * ch, w = text.length * 7.5 + 8
+        const box = { l: sx - w / 2, r: sx + w / 2, t: sy - 40, b: sy - 22 }
+        let hit = false
+        for (const o of boxes) if (box.l < o.r && box.r > o.l && box.t < o.b && box.b > o.t) { hit = true; break }
+        if (hit) continue
+        boxes.push(box)
+      }
+      keep.push({ c, text, z })
+    }
+    while (this.pool.length < keep.length) {
       const el = document.createElement('div'); el.className = 'near-label'; el.innerHTML = '<span></span>'
       const o = new CSS2DObject(el); o.visible = false; this.group.add(o); this.pool.push(o)
     }
-    list.forEach((c, k) => {
+    keep.forEach(({ c, text, z }, k) => {
       const o = this.pool[k], S = P[c.key]
       o.element.className = `near-label ${c.key}`
-      o.element.firstChild.textContent = c.key === 'csg' ? ((S.name && S.name(c.i)) || `Well ${c.i + 1}`) : `RN: ${S.rn[c.i]}`
+      o.element.firstChild.textContent = text
       o.userData = { key: c.key, index: c.i }
-      o.position.set(S.x[c.i], S.y[c.i], this.ov.groundKm(S.x[c.i], S.y[c.i]) + 0.03); o.visible = true
+      o.position.set(S.x[c.i], S.y[c.i], z); o.visible = true
     })
-    for (let k = list.length; k < this.pool.length; k++) this.pool[k].visible = false
-    this.count = list.length
+    for (let k = keep.length; k < this.pool.length; k++) this.pool[k].visible = false
+    this.count = keep.length
     this.clip()
     this.dispatchEvent({ type: 'labels', count: this.count })
     this.viewer.requestRender()

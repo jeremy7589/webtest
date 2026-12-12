@@ -108,6 +108,8 @@ class App {
         const mo = new MutationObserver(() => { if (this.nearLabels) this.nearLabels.clip() })
         for (const s of ['#panel', '.bore-panel', '#explore-hint', '#timeline']) { const el = $(s); if (el) mo.observe(el, { attributes: true, attributeFilter: ['class', 'hidden'] }) }
         mo.observe(document.body, { attributes: true, attributeFilter: ['class'] })
+        // body.heat-on while a heat map is on: phones show the ramp, title and radius of the legend then
+        this.overlays.addEventListener('heat', () => document.body.classList.toggle('heat-on', !!(this.overlays.heatOn('csg') || this.overlays.heatOn('wu'))))
       } catch (e) { console.error('near labels failed', e); this.nearLabels = null }
       try { this.areaStats = new AreaStats({ app: this, root: $('#area-stats') }) } catch (e) { console.error('area statistics failed', e); this.areaStats = null }
       this.dataPanel.sync()
@@ -157,6 +159,7 @@ class App {
         // a bare bore link shows the ground with the bore on it (model off, surface on, as in the bores chapter) unless the address sets the view
         if (!urlMode.hadView) this.setModelState('off')
         this._rnFromUrl = urlMode.rn; if (!this.selectRN(urlMode.rn)) this._toast(`No bore with RN ${urlMode.rn} in the register or the water use set`); else if (this.boreCard) this.boreCard.resumeUrl()   // cmp=
+        if (!urlMode.hadChapter) this._showTab('data', !isMobile)   // the Find a bore card (RN field, recent, nearby) sits with the answer, as the owner's panel does
       }
       else if (urlMode.near && this.boreSearch) {
         // a shared nearby search (near=lat,lng,km): the list and the ring, framed from above unless the address sets the camera
@@ -518,7 +521,12 @@ class App {
   setSizeByVolume(on) { if (!this.overlays) return; this.overlays.setSizeByVolume(on); this._afterDataChange() }
   setRegByDrilled(on) { if (!this.overlays) return; this.overlays.setRegByDrilled(on); this._afterDataChange() }
   /** The water explorer's heat map of a set (csg | wu) on or off (D14.2). */
-  setHeat(key, on) { if (!this.overlays) return; this.overlays.setHeat(key, on); this._afterDataChange() }
+  setHeat(key, on) { if (!this.overlays) return; this.overlays.setHeat(key, on); if (on) this._heatModelOff(); this._afterDataChange() }
+  /** A heat map over the solid, formation coloured model reads as haze: the model goes off, as chapters 7 and 8 have it, and a toast says so. */
+  _heatModelOff() {
+    if (this.appMode !== 'explore' || this._applying || this.modelState === 'off') return
+    this.setModelState('off'); this._toast('Model switched off so the heat map reads. View tab, Model turns it back on.')
+  }
   /** Heat map kernel radius in km (1, 2.5 or 5). */
   setHeatRadius(km) { if (!this.overlays) return; this.overlays.setHeatRadius(km); this._afterDataChange() }
   /** The explorer's one click modes (D14.1): the chosen set on with its heat map, the other set and its heat map off. */
@@ -529,6 +537,7 @@ class App {
     ov.setHeat(other, false); this.setOverlay(other, false)
     this.setOverlay(mode, true); ov.setHeat(mode, true)
     this._applying = was
+    this._heatModelOff()
     this._afterDataChange()
   }
   /** Column radius in metres (40..400). */
@@ -621,7 +630,8 @@ class App {
   /** #rn=<number> typed or pasted into the address while the app runs (the app's own rewrites do not fire this). */
   _onHashChange() {
     const q = new URLSearchParams(location.hash.slice(1)), rn = q.get('rn')
-    if (!rn || rn === this._rnFromUrl) return
+    if (!rn) { this._rnFromUrl = null; if (this.boreCard && this.boreCard.isOpen()) this.borePanel.hide(); return }   // clearing rn clears the selection; the camera stays
+    if (rn === this._rnFromUrl) return
     this._rnFromUrl = rn
     if (!this.selectRN(rn)) this._toast(`No bore with RN ${rn} in the register or the water use set`)
   }
@@ -1027,6 +1037,7 @@ class App {
         if ($('#help').open) { this._help(false); return }
         if (!$('#explore-hint').hidden) { this._hideHint(); return }
         if (this.boreSearch && this.boreSearch.escape()) return
+        if (this.boreCard && this.boreCard.escape()) return   // an open chart closes first; the card stays until the next press
         this._help(false); this.borePanel.hide()
         if (this.section.mode === 'fence') { this.section.clearFence(); this._armFence() }
         return
