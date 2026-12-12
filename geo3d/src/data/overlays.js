@@ -14,7 +14,8 @@ import { fetchWithProgress, parseGeo3 } from './geo3.js'
 export function ymDate(v) {
   if (!v) return null
   if (v === 65535) return { year: Infinity, month: 0, far: true }
-  return { year: Math.floor(v / 12), month: v % 12 || 12, far: false }
+  const m = v % 12 || 12
+  return { year: (v - m) / 12, month: m, far: false }
 }
 
 /** Decode a newline joined UTF-8 string array lazily: the split happens once, on the first lookup. */

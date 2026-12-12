@@ -351,17 +351,18 @@ class App {
     const L = this.lidar; if (!L) return null
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return null
     const final = { opacity: L.drape.opacity, pair: L.drape.pair, scale: L.drape.scale, threshold: L.drape.threshold }
-    let alive = true, raf = 0
+    let alive = true, raf = 0, prevSmooth = null
     const timers = []
+    const restoreSmooth = () => { if (prevSmooth !== null) { this.viewer.controls.smoothTime = prevSmooth; prevSmooth = null } }
     L.setDrape('hillshade', { opacity: 0 }); L.setChangeMix(0)
     this.viewer.holdAnimation(true)
     const ease = (t) => 1 - Math.pow(1 - t, 3)
     const ramp = (ms, step, then) => { const t0 = performance.now(); const tick = () => { if (!alive) return; const t = Math.min(1, (performance.now() - t0) / ms); step(ease(t)); if (t < 1) raf = requestAnimationFrame(tick); else if (then) then() }; raf = requestAnimationFrame(tick) }
     ramp(1500, (e) => L.setDrape('hillshade', { opacity: final.opacity * e }))
     timers.push(setTimeout(() => { if (!alive) return; L.setDrape('both', { opacity: final.opacity }); L.setChangeMix(0); ramp(1500, (e) => L.setChangeMix(e), () => { L.setChangeMix(1) }) }, 5000))
-    if (this.kiosk) timers.push(setTimeout(() => { if (!alive) return; const ctl = this.viewer.controls, prev = ctl.smoothTime; ctl.smoothTime = 6; ctl.dolly(ctl.distance * 0.35, true); timers.push(setTimeout(() => { ctl.smoothTime = prev }, 8000)) }, 9000))
+    if (this.kiosk) timers.push(setTimeout(() => { if (!alive) return; const ctl = this.viewer.controls; prevSmooth = ctl.smoothTime; ctl.smoothTime = 6; ctl.dolly(ctl.distance * 0.35, true); timers.push(setTimeout(restoreSmooth, 8000)) }, 9000))
     timers.push(setTimeout(() => { if (alive) this.viewer.holdAnimation(false) }, 7000))
-    const cancel = () => { if (!alive) return; alive = false; cancelAnimationFrame(raf); for (const t of timers) clearTimeout(t); this.viewer.holdAnimation(false); L.setDrape('both', final); L.setChangeMix(1) }
+    const cancel = () => { if (!alive) return; alive = false; cancelAnimationFrame(raf); for (const t of timers) clearTimeout(t); restoreSmooth(); this.viewer.holdAnimation(false); L.setDrape('both', final); L.setChangeMix(1) }
     this._cancelAnim = cancel
     return cancel
   }
