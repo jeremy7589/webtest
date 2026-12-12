@@ -19,6 +19,15 @@ import { CHAPTERS } from './story/chapters.js'
 import { loadOverlays, loadBoreSeries } from './data/overlays.js'
 import { FORMATIONS, byK } from './data/formations.js'
 import { rampTexture } from './scene/material.js'
+import { GroundDraw } from './scene/draw.js'
+import { LidarLayer } from './scene/lidar.js'
+import { LidarPanel } from './ui/lidarPanel.js'
+import { toast } from './ui/util.js'
+import { setTowns } from './ui/geocode.js'
+import { BoreSearch } from './ui/boreSearch.js'
+import { BoreCard } from './ui/boreCard.js'
+import { AreaStats } from './ui/areaStats.js'
+import { NearLabels } from './scene/nearLabels.js'
 
 const $ = (s) => document.querySelector(s)
 const $$ = (s) => [...document.querySelectorAll(s)]
@@ -44,6 +53,9 @@ class App {
     this.panel = new LayerPanel({ listEl: $('#layer-list'), legendEl: $('#legend'), model: this.model, viewer: this.viewer, onFly: (k) => this.flyToLayer(k) })
     this.borePanel = new BorePanel($('#bore-panel'), this)
     this.dataPanel = new DataPanel({ root: $('[data-pane="data"]'), legendEl: $('#legend'), app: this, layerPanel: this.panel })
+    // the bore search card, the register categories and the impact areas (D13); init() once the data is in
+    try { this.boreSearch = new BoreSearch({ app: this }) } catch (e) { console.error('bore search failed', e); this.boreSearch = null }
+    try { this.boreCard = new BoreCard({ app: this }) } catch (e) { console.error('bore card failed', e); this.boreCard = null }
     this.timeline = null
     // how a point set is drawn when its row is turned on by hand: the CSG wells as columns, the 30,000 bore sets flat
     this.pref3D = { csg: true, wu: false, reg: false }
@@ -52,13 +64,19 @@ class App {
     if (this.kiosk) document.documentElement.dataset.profile = 'kiosk'
     this.story = new StoryEngine({ app: this, root: $('#story'), chapters: CHAPTERS, autoAdvance: this.kiosk, kiosk: this.kiosk })
     this.story.addEventListener('chapter', () => this._syncUrlSoon())
-    this.mode = MODE.LAYER; this.contourIdx = 0; this.fenceDrawing = false; this.ghost = false; this.appMode = 'story'
+    this.mode = MODE.LAYER; this.contourIdx = 0; this.appMode = 'story'
+    // model state (D11): 'solid' | 'ghost' | 'off'; the layers that were on before Off, so Solid brings them back
+    this.modelState = 'solid'; this._visBeforeOff = null
     this.state = { exag: 12, explode: 0 }
-    this.overlays = null; this.data = null; this.boreSeries = null
+    this.overlays = null; this.data = null; this.boreSeries = null; this.lidar = null; this.lidarPanel = null
+    this.areaStats = null; this.nearLabels = null   // the water explorer's statistics polygon and labels near the camera (D14), built with the overlays
     this.surface = false
     this.probe.pickGround = (ray) => this._footprintHit(ray)
+    // one draw-on-the-ground tool: the fence now, the LiDAR transect and the statistics area in later stages
+    this.draw = new GroundDraw({ viewer: this.viewer, ground: (cx, cy) => { const p = this._rayToModel(cx, cy); return p ? { x: p.x, y: p.y } : null }, groundZ: (x, y) => this.overlays ? this.overlays.groundKm(x, y) : 0, parent: this.model.root, setHint: (t) => this.hud.setReadout(t) })
     this._wireUI(); this._wireHover(); this._wireKeys()
-    this.model.addEventListener('change', () => { this.viewer.requestRender(); this.dataPanel.updateHint(); this._syncUrlSoon() })
+    this.model.addEventListener('change', (e) => { if (e.what === 'visible') this._syncModelState(); this.viewer.requestRender(); this.dataPanel.updateHint(); this._syncUrlSoon() })
+    addEventListener('hashchange', () => this._onHashChange())
     this.section.addEventListener('change', () => this._onSectionChange())
     this.viewer.controls.addEventListener('rest', () => this._syncUrlSoon())
     this.viewer.addEventListener('beforerender', () => { if (this.section.handle.visible) this.section.refreshHandle() })
@@ -77,12 +95,23 @@ class App {
     status.textContent = 'Placing wells and bores…'
     try {
       this.data = await loadOverlays(DATA_BASE, (rec, tot) => { bar.style.width = `${(75 + 20 * rec / (tot || 1)).toFixed(1)}%` })
-      this.overlays = new OverlayLayer({ model: this.model, viewer: this.viewer, context: this.context, data: this.data })
+      this.overlays = new OverlayLayer({ model: this.model, viewer: this.viewer, context: this.context, data: this.data, heatWidth: isMobile ? 1024 : 2048 })
       this.context.setTownsVisible(false)
       this.timeline = new Timeline($('#timeline'), { agg: this.data.agg, onYear: (y) => this.setYear(y) })
+      // the water explorer (D14): labels near the camera with the zoom pill, and the draw a polygon statistics
+      try { this.nearLabels = new NearLabels({ overlays: this.overlays, viewer: this.viewer, pill: $('#zoom-pill') }) } catch (e) { console.error('near labels failed', e); this.nearLabels = null }
+      try { this.areaStats = new AreaStats({ app: this, root: $('#area-stats') }) } catch (e) { console.error('area statistics failed', e); this.areaStats = null }
       this.dataPanel.sync()
-      loadBoreSeries(DATA_BASE).then(s => { this.boreSeries = s }).catch(e => console.warn('bore series failed', e))
+      // the packed OGIA towns answer the place search first (ui/geocode.js)
+      setTowns(this.data.towns.map(t => { const [lon, lat] = toLonLat(t.x * 1000 + this.model.cx, t.y * 1000 + this.model.cy); return { name: t.name, lon, lat } }))
+      if (this.boreSearch) { try { this.boreSearch.init() } catch (e) { console.error('bore search init failed', e) } }
+      loadBoreSeries(DATA_BASE).then(s => { this.boreSeries = s; if (this.story && this.story.refreshFigure) this.story.refreshFigure() }).catch(e => console.warn('bore series failed', e))
     } catch (e) { console.error('overlays failed', e); status.textContent = 'OGIA layers unavailable, continuing with the model' }
+    // LiDAR (D10): the drape, live patches and samplers; its products load on first use through app.lidar.ready()
+    this.lidar = new LidarLayer({ model: this.model, viewer: this.viewer, context: this.context, overlays: this.overlays, dataBase: DATA_BASE, maxTexture: isMobile ? 2048 : 4096, lruMax: isMobile ? 300 : 600 })
+    this.lidar.addEventListener('lidar-offline', () => toast('Live LiDAR tiles need an internet connection'))
+    // the LiDAR tab (D10.3): every Explorer tool, wired to the layer above
+    try { this.lidarPanel = new LidarPanel({ root: $('[data-pane="lidar"]'), app: this }) } catch (e) { console.error('lidar tab failed', e); this.lidarPanel = null }
     bar.style.width = '100%'; status.textContent = 'Ready'
     const urlMode = this._applyUrlState()
     this._intro(urlMode)
@@ -111,7 +140,23 @@ class App {
     const box = this._modelBox()
     const c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3())
     if (!this._urlHadCamera) this.viewer.controls.setLookAt(c.x + 1, c.y - s.y * 0.6, s.y * 3.2, c.x, c.y, c.z, false)
-    if (urlMode && urlMode.mode === 'explore') { this.model.setExplode(this.state.explode); this.enterExplore(false); if (!this._urlHadCamera) this.preset('overview'); return }
+    if (urlMode && urlMode.mode === 'explore') {
+      this.model.setExplode(this.state.explode)
+      // a chapter in the address (ch=) is story context: that chapter's Explore profile and hint; otherwise the cover's
+      this.enterExplore(false, { profile: urlMode.hadChapter ? 'chapter' : 'cover' })
+      if (urlMode.rn) {
+        // a bare bore link shows the ground with the bore on it (model off, surface on, as in the bores chapter) unless the address sets the view
+        if (!urlMode.hadView) this.setModelState('off')
+        this._rnFromUrl = urlMode.rn; if (!this.selectRN(urlMode.rn)) this._toast(`No bore with RN ${urlMode.rn} in the register or the water use set`); else if (this.boreCard) this.boreCard.resumeUrl()   // cmp=
+      }
+      else if (urlMode.near && this.boreSearch) {
+        // a shared nearby search (near=lat,lng,km): the list and the ring, framed from above unless the address sets the camera
+        const n = urlMode.near; if (!urlMode.hadView) this.setModelState('off')
+        this.boreSearch.nearby({ lon: n.lon, lat: n.lat, label: `${n.lat.toFixed(5)}, ${n.lon.toFixed(5)}`, kind: 'place' }, n.km, { camera: !this._urlHadCamera })
+      }
+      else if (!this._urlHadCamera) this.preset('overview')
+      return
+    }
     this.enterStory(urlMode ? urlMode.chapter : 0)
   }
 
@@ -122,16 +167,25 @@ class App {
   }
 
   // ---------------------------------------------------------------- story / explore
-  enterStory(i = 0) {
+  /** Show the story at chapter i; with no argument, at the chapter it left for Explore (the round trip, D9.1). */
+  enterStory(i) {
     this.appMode = 'story'
     document.body.classList.add('mode-story'); document.body.classList.remove('mode-explore')
     $$('#mode-switch button').forEach(b => b.setAttribute('aria-pressed', b.dataset.appmode === 'story'))
     this.borePanel.hide(); if (this.probe.enabled) this.setProbe(false)
+    if (this.draw.active) this.draw.stop()
+    this._hideHint()
+    if (this.nearLabels) this.nearLabels.setEnabled(false)
     this._updateTimeline()
-    this.story.start(i)
+    this.story.start(i)   // go() re-applies the chapter in full, animation and time lapse included
     this.panel.renderLegend()
   }
-  enterExplore(fromStory = true) {
+  /**
+   * Explore mode. From the story (fromStory, or a chapter in the address) the chapter's `explore` profile opens its
+   * tab, expands and pulses its focus rows once, shows the timeline when asked and puts the hint chip above the panel;
+   * without story context the cover profile applies and no chip shows. `profile` overrides: 'chapter' | 'cover' | 'none'.
+   */
+  enterExplore(fromStory = true, { profile } = {}) {
     this.appMode = 'explore'
     document.body.classList.remove('mode-story'); document.body.classList.add('mode-explore')
     $$('#mode-switch button').forEach(b => b.setAttribute('aria-pressed', b.dataset.appmode === 'explore'))
@@ -142,10 +196,71 @@ class App {
     if (this.overlays) for (const k of POINT_KEYS) this.overlays.setPointOpacity(k, 1)
     this.hud.setReadout('')
     if (!isMobile) this._togglePanel(true)
-    if (fromStory) this._toast('Explore mode: the panel on the left has layers, OGIA data, cuts and the probe. Press T to return to the story.')
     this.dataPanel.sync(); this._updateTimeline()
+    if (this.nearLabels) this.nearLabels.setEnabled(true)
+    this._applyProfile(profile || (fromStory ? 'chapter' : 'cover'))
     this._syncUrlSoon()
   }
+  /** The chapter aware part of Explore (D9.2): tab, focus rows, timeline and hint chip from a chapter's `explore` profile. */
+  _applyProfile(kind) {
+    if (kind === 'none') return
+    const c = kind === 'chapter' ? this.story.lastChapter : CHAPTERS[0]
+    const p = (c && c.explore) || CHAPTERS[0].explore || { tab: 'layers', focus: [] }
+    this._showTab(p.tab || 'layers', kind === 'chapter' || !isMobile)   // a tab that does not exist yet falls back to Data
+    if (kind !== 'chapter') { this._hideHint(); return }
+    if (p.timeline !== undefined && p.timeline !== false && this.timeline) {
+      if (Number.isFinite(p.timeline)) this.setYear(p.timeline)
+      this._updateTimeline(); if (this.timeline.available) this._pulse($('#timeline'))
+    }
+    // the LiDAR profile keys (advanced, compare, exag, view, generate) belong to the LiDAR tab (D10.4, D15.7)
+    if (this.lidarPanel && p.tab === 'lidar') this.lidarPanel.applyProfile(p)
+    this._focus(p.focus || [])
+    this._showHint(c, p)
+  }
+  /** Expand and pulse the controls a profile names: data rows and groups, layer rows, the basin chips, the cut and probe controls. */
+  _focus(ids) {
+    const els = []
+    for (const id of ids) {
+      let el = null
+      if (/^k\d+$/.test(id)) el = $(`.layer[data-k="${id.slice(1)}"]`)
+      else if (id === 'layers-surat' || id === 'layers-bowen') el = $(`#${id}`)
+      else if (id === 'cut-plane') el = $('#cut-plane-ctls')
+      else if (id === 'probe-on') { const t = $('#tg-probe'); el = t && t.closest('label') }
+      else if (['boundaries', 'industry', 'wells', 'area', 'display'].includes(id)) el = $(`.dgroup[data-group="${id}"]`)
+      else if (id === 'rn-search') el = $('#bore-search')
+      else if (id === 'categories') el = $('#bs-cats')
+      else if (id === 'wu-mode') el = $('#wu-mode')   // the water explorer's mode control (D14.1)
+      else el = $(`.ditem[data-key="${id}"]`)   // 'drape' is the LiDAR tab's drape control; 'wu-mode' arrives with a later stage
+      if (!el) continue
+      if (el.classList.contains('ditem') && el.classList.contains('on')) { el.classList.add('expanded'); const b = el.querySelector('.dchev'); if (b) b.setAttribute('aria-expanded', 'true') }
+      els.push(el)
+    }
+    if (!els.length) return
+    els[0].scrollIntoView({ block: 'nearest' })
+    for (const el of els) this._pulse(el)
+  }
+  /** One 1.2 s flash (CSS keyframe focus-pulse); under reduced motion the class is simply dropped after the same time. */
+  _pulse(el) {
+    if (!el) return
+    el.classList.remove('focus-pulse'); void el.offsetWidth; el.classList.add('focus-pulse')
+    const off = () => el.classList.remove('focus-pulse')
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) setTimeout(off, 1200); else el.addEventListener('animationend', off, { once: true })
+  }
+  /** The hint chip (D9.4): the chapter's colour, "Chapter 6 · Thirty years of wells", one hint sentence, the way back. */
+  _showHint(c, p) {
+    const el = $('#explore-hint'); if (!el || !c) return
+    let key = null; try { key = typeof c.key === 'function' ? c.key(this) : c.key } catch (e) { key = null }
+    const color = (Array.isArray(key) && key[0] && key[0].color) || 'var(--accent)'
+    el.querySelector('.eh-dot').style.background = color
+    const m = /^Chapter (\d+)$/.exec(c.kicker || '')
+    el.querySelector('.eh-ch').textContent = m ? `Chapter ${m[1]}` : 'Cover'
+    el.querySelector('.eh-name').textContent = c.title
+    el.querySelector('.eh-hint').textContent = p.hint || ''
+    el.hidden = false; document.body.classList.add('has-hint'); this._measureHint()
+  }
+  _hideHint() { const el = $('#explore-hint'); if (!el || el.hidden) return; el.hidden = true; document.body.classList.remove('has-hint'); this._measureHint() }
+  /** The chip's height pushes the panel down on a desktop (--hint-h); the phone sheet keeps its own geometry. */
+  _measureHint() { const el = $('#explore-hint'); document.documentElement.style.setProperty('--hint-h', `${el && !el.hidden ? el.offsetHeight : 0}px`) }
 
   /** Apply a chapter's full scene state, then move the camera. */
   applyChapter(c, { direction } = {}) {
@@ -153,18 +268,22 @@ class App {
     if (this._cancelAnim) { this._cancelAnim(); this._cancelAnim = null }
     this.hud.setReadout('')
     this.borePanel.hide(); this.probe.clear(); if (this.probe.enabled) this.setProbe(false)
+    if (this.boreSearch) this.boreSearch.reset()   // nearby ring, staff preset and the formation filter go; the categories follow the chapter
+    if (this.areaStats) this.areaStats.reset()     // the statistics polygon is Explore's
     // layers
     if (st.layers === 'all') this.model.setAllVisible(true)
     else if (st.layers === 'none') this.model.setAllVisible(false)
     else for (const L of this.model.layers.values()) this.model.setVisible(L.k, st.layers.includes(L.k))
-    if (st.surface) this.model.setAllVisible(false)   // surface mode: the ground footprint stands in for the formations
-    if (this.xray !== !!st.xray) this.setXray(!!st.xray); else if (!st.xray) for (const L of this.model.layers.values()) if (L.opacity !== 1) this.model.setOpacity(L.k, 1)
-    if (this.ghost) this.setGhost(false)
+    for (const L of this.model.layers.values()) if (L.opacity !== 1) this.model.setOpacity(L.k, 1)   // per layer opacity is Explore's
     this.setMode(st.palette || 'formation'); this.setContour(st.contour || 0); this.setExaggeration(st.exag || 12)
     this.setExplode(st.explode || 0)
     this.context.setTerrainVisible(st.terrain !== false); $('#tg-terrain').checked = st.terrain !== false
     this.context.setGridVisible(!!st.grid); $('#tg-grid').checked = !!st.grid
     this.setSurface(!!st.surface)
+    // model state (D11): solid, a faint ghost, or off; off needs the ground surface, or there is nothing to look at
+    const ms = st.model || (st.xray ? 'ghost' : 'solid')
+    console.assert(ms !== 'off' || st.surface, `chapter ${c.id}: model off needs surface true`)
+    this.setModelState(ms)
     // section
     if (st.section) { const sec = st.section; const [lon, lat] = PLACES[sec.through] || PLACES.chinchilla; const [x, y] = toMga(lon, lat); this.section.azimuth = sec.azimuth; this.section.offset = this._offsetFor(sec.azimuth, x, y); this.section.width = sec.width || 40; this._setCut(sec.mode, false) }
     else if (this.section.mode !== 'off') this._setCut('off', false)
@@ -183,10 +302,17 @@ class App {
       const po = st.pointOpacity || {}
       for (const k of POINT_KEYS) ov.setPointOpacity(k, Number.isFinite(po[k]) ? po[k] : 1)
       this.setYear(st.year ?? st.csgYear ?? ALL_YEARS)
+      // heat: 'csg' | 'wu' | ['csg', 'wu'] glows that set's heat map (D14.2, chapters 7 and 8); absent clears both
+      const heat = st.heat ? [].concat(st.heat) : []
+      for (const k of ['csg', 'wu']) ov.setHeat(k, heat.includes(k))
+      ov.setHeatRadius(st.heatRadius || 2.5)
       this.dataPanel.sync()
     }
-    // surfaceOpacity (0.15..1) is explicit in a chapter; otherwise the surface goes translucent over columns
-    this.setSurfaceOpacity(st.surfaceOpacity ?? (this.overlays && this.overlays.any3D() ? 0.5 : 1))
+    // surfaceOpacity (0.15..1) is explicit in a chapter; otherwise the surface goes translucent over columns or a ghost model
+    this.setSurfaceOpacity(st.surfaceOpacity ?? ((this.overlays && this.overlays.any3D()) || ms === 'ghost' ? 0.5 : 1))
+    // lidar (D10.4): { drape: 'off' | 'hillshade' | 'change' | 'both', opacity, pair, footprints, qaqc }; absent clears the LiDAR scene
+    if (this.lidar) this.lidar.applyChapterState(st.lidar || null)
+    if (this.lidarPanel) this.lidarPanel.reset()
     this._updateTimeline()
     this._applying = false
     // camera
@@ -214,6 +340,28 @@ class App {
     }
     requestAnimationFrame(tick)
     const cancel = () => { if (!alive) return; alive = false; this.viewer.holdAnimation(false); this.model.setExplode(to) }
+    this._cancelAnim = cancel
+    return cancel
+  }
+  /**
+   * Chapter 11's entry (D10.4): the hillshade fades in over 1.5 s, the change colours arrive after 5 s over 1.5 s, and a
+   * kiosk then drifts slowly closer. Cancelling restores the chapter's final state at once (reduced motion skips it all).
+   */
+  lidarEntry() {
+    const L = this.lidar; if (!L) return null
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return null
+    const final = { opacity: L.drape.opacity, pair: L.drape.pair, scale: L.drape.scale, threshold: L.drape.threshold }
+    let alive = true, raf = 0
+    const timers = []
+    L.setDrape('hillshade', { opacity: 0 }); L.setChangeMix(0)
+    this.viewer.holdAnimation(true)
+    const ease = (t) => 1 - Math.pow(1 - t, 3)
+    const ramp = (ms, step, then) => { const t0 = performance.now(); const tick = () => { if (!alive) return; const t = Math.min(1, (performance.now() - t0) / ms); step(ease(t)); if (t < 1) raf = requestAnimationFrame(tick); else if (then) then() }; raf = requestAnimationFrame(tick) }
+    ramp(1500, (e) => L.setDrape('hillshade', { opacity: final.opacity * e }))
+    timers.push(setTimeout(() => { if (!alive) return; L.setDrape('both', { opacity: final.opacity }); L.setChangeMix(0); ramp(1500, (e) => L.setChangeMix(e), () => { L.setChangeMix(1) }) }, 5000))
+    if (this.kiosk) timers.push(setTimeout(() => { if (!alive) return; const ctl = this.viewer.controls, prev = ctl.smoothTime; ctl.smoothTime = 6; ctl.dolly(ctl.distance * 0.35, true); timers.push(setTimeout(() => { ctl.smoothTime = prev }, 8000)) }, 9000))
+    timers.push(setTimeout(() => { if (alive) this.viewer.holdAnimation(false) }, 7000))
+    const cancel = () => { if (!alive) return; alive = false; cancelAnimationFrame(raf); for (const t of timers) clearTimeout(t); this.viewer.holdAnimation(false); L.setDrape('both', final); L.setChangeMix(1) }
     this._cancelAnim = cancel
     return cancel
   }
@@ -251,23 +399,30 @@ class App {
 
   // ---------------------------------------------------------------- state API
   reset() {
+    if (this.boreCard) this.boreCard.reset()
     this.model.setAllVisible(true); for (const L of this.model.layers.values()) if (L.opacity !== 1) this.model.setOpacity(L.k, 1)
     this.setMode('formation'); this.setContour(0); this.setExplode(0); this.setExaggeration(12)
+    if (this.draw.active) this.draw.stop()
     this.section.setMode('off'); $$('#cut-seg button').forEach(b => b.classList.toggle('active', b.dataset.cut === 'off')); this._cutControls('off')
-    this.probe.clear(); this.setProbe(false); this.setGhost(false); if (this.xray) this.setXray(false)
+    this.probe.clear(); this.setProbe(false); this.setModelState('solid')
     this.setSurface(false)
+    if (this.lidar) this.lidar.reset()
+    if (this.lidarPanel) this.lidarPanel.reset()
+    if (this.boreSearch) this.boreSearch.reset()
+    if (this.areaStats) this.areaStats.reset()
     if (this.overlays) {
       const ov = this.overlays
-      ov.setMany({ cma: true, towns: true, tenures: false, mines: false, mineLabels: false, basins: false, rivers: false, highways: false, csg: false, wu: false, reg: false })
+      ov.setMany({ cma: true, towns: true, tenures: false, mines: false, mineLabels: false, basins: false, rivers: false, highways: false, csg: false, wu: false, reg: false, contours: false })
       for (const k of POINT_KEYS) { ov.set3D(k, false); ov.setPointOpacity(k, 1) }
       ov.setShowPlanned(false); ov.setWellSize(120); ov.setSizeByVolume(false); ov.setRegFilter(true); ov.setRegByDrilled(false)
+      for (const k of ['csg', 'wu']) ov.setHeat(k, false); ov.setHeatRadius(2.5)
       this.setPointStyle('csg', 'operator'); this.setPointStyle('wu', 'formation'); this.setPointStyle('reg', 'category')
       this.setYear(ALL_YEARS); this.dataPanel.sync()
     }
     this.setSurfaceOpacity(1)
     this._updateTimeline()
   }
-  setExaggeration(e) { this.state.exag = e; this.model.setExaggeration(e); $('#exag').value = e; $('#exag-val').textContent = `${e}×`; $('#exag-badge').textContent = `${e}× vertical`; this.viewer.requestRender() }
+  setExaggeration(e) { this.state.exag = e; this.model.setExaggeration(e); $('#exag').value = e; $('#exag-val').textContent = `${e}×`; $('#exag-badge').textContent = `${e}× vertical`; if (this.lidarPanel) this.lidarPanel.syncExag(); this.viewer.requestRender() }
   setExplode(km) { this.state.explode = km; this.model.setExplode(km); $('#explode').value = km; $('#explode-val').textContent = `${km} km`; this.viewer.requestRender() }
   setMode(mode, range) {
     if (mode === 0 || mode === '0') mode = 'formation'
@@ -285,8 +440,38 @@ class App {
   }
   setContour(idx) { this.contourIdx = idx; const m = CONTOURS[idx]; this.model.setContour(m); $('#contour').value = idx; $('#contour-val').textContent = m ? `${m} m` : 'off'; this.viewer.requestRender() }
   setProbe(on) { this.probe.setEnabled(on); $('#tg-probe').checked = on; if (on) this._showTab('probe') }
-  setGhost(on) { this.ghost = on; for (const L of this.model.layers.values()) this.model.setOpacity(L.k, on ? 0.18 : 1); $('#fence-ghost').classList.toggle('active', on); this.viewer.requestRender() }
-  setXray(on) { this.xray = on; for (const L of this.model.layers.values()) this.model.setOpacity(L.k, on ? 0.22 : 1); $('#tg-xray').checked = on; this.viewer.requestRender() }
+  /**
+   * Model state (D11): 'solid' draws the formations as they are; 'ghost' turns every layer into a faint glass block
+   * (GeoModel.setGhost: opacity 0.12, no depth write, no shadows) so wells, bores and cuts read through it; 'off' hides
+   * every layer and turns the ground surface on. Leaving 'off' brings back the layers that were on before it.
+   */
+  setModelState(s) {
+    s = s === 'ghost' || s === 'off' ? s : 'solid'
+    const prev = this.modelState; this.modelState = s
+    if (s === 'off') {
+      if (prev !== 'off') this._visBeforeOff = [...this.model.layers.values()].filter(L => L.visible).map(L => L.k)
+      this.model.setGhost(false); this.model.setAllVisible(false)
+      if (!this.surface) this.setSurface(true)
+    } else {
+      if (prev === 'off') { const back = this._visBeforeOff && this._visBeforeOff.length ? this._visBeforeOff : null; if (back) for (const L of this.model.layers.values()) this.model.setVisible(L.k, back.includes(L.k)); else this.model.setAllVisible(true); this._visBeforeOff = null }
+      this.model.setGhost(s === 'ghost')
+    }
+    this._reflectModelState(); this._autoSurfaceOpacity(); this.viewer.requestRender(); this._syncUrlSoon()
+  }
+  get xray() { return this.modelState === 'ghost' }
+  get ghost() { return this.modelState === 'ghost' }
+  /** The older X-ray and fence Ghost switches both mean Model: Ghost now. */
+  setXray(on) { this.setModelState(on ? 'ghost' : 'solid') }
+  setGhost(on) { this.setModelState(on ? 'ghost' : 'solid') }
+  /** Layer eyes can empty or refill the model by hand: the Model control follows (off when nothing is on, back when something is). */
+  _syncModelState() {
+    const any = [...this.model.layers.values()].some(L => L.visible)
+    if (!any && this.modelState !== 'off') { this.modelState = 'off'; this._visBeforeOff = null }
+    else if (any && this.modelState === 'off') this.modelState = this.model.ghost ? 'ghost' : 'solid'
+    else return
+    this._reflectModelState()
+  }
+  _reflectModelState() { $$('#model-seg button').forEach(b => b.classList.toggle('active', b.dataset.model === this.modelState)); $('#fence-ghost').classList.toggle('active', this.modelState === 'ghost'); this.dataPanel.updateHint() }
   /** Surface mode: the ground footprint over the model area, so overlays read when the layers are hidden. */
   setSurface(on) {
     this.surface = !!on
@@ -322,6 +507,20 @@ class App {
   setShowPlanned(on) { if (!this.overlays) return; this.overlays.setShowPlanned(on); this._afterDataChange() }
   setSizeByVolume(on) { if (!this.overlays) return; this.overlays.setSizeByVolume(on); this._afterDataChange() }
   setRegByDrilled(on) { if (!this.overlays) return; this.overlays.setRegByDrilled(on); this._afterDataChange() }
+  /** The water explorer's heat map of a set (csg | wu) on or off (D14.2). */
+  setHeat(key, on) { if (!this.overlays) return; this.overlays.setHeat(key, on); this._afterDataChange() }
+  /** Heat map kernel radius in km (1, 2.5 or 5). */
+  setHeatRadius(km) { if (!this.overlays) return; this.overlays.setHeatRadius(km); this._afterDataChange() }
+  /** The explorer's one click modes (D14.1): the chosen set on with its heat map, the other set and its heat map off. */
+  setWaterMode(mode) {
+    if (!this.overlays || !['csg', 'wu'].includes(mode)) return
+    const ov = this.overlays, other = mode === 'csg' ? 'wu' : 'csg', was = this._applying
+    this._applying = true
+    ov.setHeat(other, false); this.setOverlay(other, false)
+    this.setOverlay(mode, true); ov.setHeat(mode, true)
+    this._applying = was
+    this._afterDataChange()
+  }
   /** Column radius in metres (40..400). */
   setWellSize(m) { if (!this.overlays) return; this.overlays.setWellSize(m); const v = $('#wellsize-val'); if (v) v.textContent = `${Math.round(m)} m`; this._syncUrlSoon() }
   /** The year shown (1995..2060) or ALL_YEARS: drives sprites and columns, the timeline bar, the legend and the URL. */
@@ -331,20 +530,90 @@ class App {
     const prev = this.overlays.year
     this.overlays.setYear(y)
     if (this.timeline) this.timeline.setYear(y)
+    if (this.nearLabels) this.nearLabels.update(true)   // labels follow the wells of the year shown
     if ((prev === ALL_YEARS) !== (y === ALL_YEARS) && this.appMode === 'explore' && !this._applying) this.panel.renderLegend()
     this._syncUrlSoon()
   }
   /** Hide every formation and show the ground surface, so the columns and polygons read from above. */
-  surfaceOnly() { this.model.setAllVisible(false); if (this.xray) this.setXray(false); if (this.ghost) this.setGhost(false); this.setSurface(true) }
-  /** The surface goes translucent while columns hang under it, so they read from above; opaque otherwise. */
-  _autoSurfaceOpacity() { if (this.surface && !this._applying) this.setSurfaceOpacity(this.overlays && this.overlays.any3D() ? 0.5 : 1) }
-  _afterDataChange() { if (this._applying) return; this.dataPanel.sync(); this._updateTimeline(); this._autoSurfaceOpacity(); this._syncUrlSoon() }
+  surfaceOnly() { this.setModelState('off') }
+  /** The surface goes translucent while columns hang under it or the model is a ghost, so they read from above; opaque otherwise. */
+  _autoSurfaceOpacity() { if (this.surface && !this._applying) this.setSurfaceOpacity((this.overlays && this.overlays.any3D()) || this.modelState === 'ghost' ? 0.5 : 1) }
+  _afterDataChange() {
+    if (this._applying) return
+    this.dataPanel.sync(); this._updateTimeline(); this._autoSurfaceOpacity()
+    if (this.nearLabels) this.nearLabels.update(true)
+    if (this.areaStats) this.areaStats.onSetsChange()
+    this._syncUrlSoon()
+  }
   /** The timeline bar shows in Explore while the CSG wells or the water supply bores are on. */
   _updateTimeline() {
     if (!this.timeline) return
     const ov = this.overlays, on = this.appMode === 'explore' && !!ov && (ov.visible.csg || ov.visible.wu)
     this.timeline.setAvailable(on)
     document.body.classList.toggle('has-timeline', on)
+  }
+
+  // ---------------------------------------------------------------- bores by registered number
+  /**
+   * Fly to a bore by its registered number: the register first, then the water use set. Turns the set on (and relaxes
+   * the Affected only filter when the bore is not listed), selects it and opens its card. True when found.
+   */
+  selectRN(rn, { from = 'link' } = {}) {
+    if (!this.overlays || !this.data) return false
+    const n = Number(String(rn).trim()); if (!Number.isFinite(n)) return false
+    let key = 'reg', i = this._rnIndex('reg').get(n)
+    if (i === undefined) { key = 'wu'; i = this._rnIndex('wu').get(n) }
+    if (i === undefined) return false
+    const ov = this.overlays, P = this.data.points[key]
+    if (this.appMode !== 'explore') this.enterExplore(false, { profile: 'none' })
+    if (!ov.visible[key]) this.setOverlay(key, true)
+    const x = P.x[i], y = P.y[i]
+    // the selected bore is never hidden by the category filter (the card carries "Hidden by the current map filter" instead);
+    // a bore with a prediction timeseries opens its chart, so the card is 640 px wide and the flight keeps clear of it
+    const wide = key === 'reg' && this.boreCard && this.boreCard.willOpenChart(i)
+    this.cameraClear({ x, y, z: this._groundZ(x, y), dist: 12, el: 45, cardW: wide ? 640 : 400 })
+    this._openPoint({ key, index: i })
+    // the water use set is searched second (same RN space): a bore found only there opens its water use record, and the card says so
+    if (key === 'wu' && from !== 'click') this.borePanel.note(`RN ${n} is not in OGIA's Surat CMA bore register, so no UWIR 2025 assessment is shown; this is its water use record.`)
+    return true
+  }
+  /** Which bores does the nearby list hold: the bore search module answers (null when none). */
+  get nearby() { return this.boreSearch ? this.boreSearch.near : null }
+  /**
+   * cameraTo with the subject kept clear of the panels: on a desktop the detail card covers the right 400 px (and the
+   * panel the left), so the target shifts until the subject sits in the middle of the free strip; on a phone the detail
+   * sheet covers the lower 60 %, so the target lifts and the subject rises into the top 40 %.
+   */
+  cameraClear(opts) {
+    const W = innerWidth, H = innerHeight, el = opts.el ?? 35, t = Math.tan(THREE.MathUtils.degToRad(this.viewer.camera.fov / 2))
+    let shift = 0, lift = 0
+    if (isMobile) lift = Math.min(0.5, 0.3 * 2 * t / Math.max(0.25, Math.sin(el * Math.PI / 180)))
+    else {
+      const panel = $('#panel'), left = panel && !panel.classList.contains('collapsed') ? panel.getBoundingClientRect().right : 0
+      const right = W - 16 - Math.min(opts.cardW || 400, W - 32)
+      const fx = ((left + right) / 2 - W / 2) / W
+      shift = Math.max(-0.4, Math.min(0.4, fx * 2 * t * (W / H) / Math.max(0.25, Math.cos(el * Math.PI / 180))))
+    }
+    return this.cameraTo({ ...opts, shift, lift })
+  }
+  /** Frame a scene km extent [x0, y0, x1, y1] expanded by `expand` (the bore tools use 1.25), from the south east. */
+  flyToExtent(b, expand = 1.25, { el = 55, az = 160 } = {}) {
+    const cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2, s = Math.max(4, Math.hypot(b[2] - b[0], b[3] - b[1]) * expand * 0.8)
+    const t = Math.tan(THREE.MathUtils.degToRad(this.viewer.camera.fov / 2)), aspect = this.viewer.container.clientWidth / Math.max(1, this.viewer.container.clientHeight)
+    const dist = Math.max(s / (2 * t * Math.min(aspect, 1.8)), s * Math.sin(el * Math.PI / 180) / (2 * t)) * 1.1
+    return this.cameraClear({ x: cx, y: cy, z: this._groundZ(cx, cy), dist, el, az })
+  }
+  _rnIndex(key) {
+    this._rnMaps = this._rnMaps || {}
+    if (!this._rnMaps[key]) { const P = this.data.points[key], m = new Map(); for (let i = 0; i < P.rn.length; i++) m.set(P.rn[i], i); this._rnMaps[key] = m }
+    return this._rnMaps[key]
+  }
+  /** #rn=<number> typed or pasted into the address while the app runs (the app's own rewrites do not fire this). */
+  _onHashChange() {
+    const q = new URLSearchParams(location.hash.slice(1)), rn = q.get('rn')
+    if (!rn || rn === this._rnFromUrl) return
+    this._rnFromUrl = rn
+    if (!this.selectRN(rn)) this._toast(`No bore with RN ${rn} in the register or the water use set`)
   }
 
   // ---------------------------------------------------------------- camera
@@ -406,6 +675,11 @@ class App {
       case 'subsidence': return this.cameraTo({ place: 'cecilplains', dist: isMobile ? 220 : 150, az: 215, el: isMobile ? 40 : 30, shift: isMobile ? 0 : 0.15, lift: isMobile ? 0.3 : 0, transition })
       case 'condamine': return this.cameraTo({ place: 'dalby', dist: 190, az: 150, el: 40, transition })
       case 'condamine-low': return this.cameraTo({ place: 'cecilplains', dist: 120, az: 200, el: 24, transition })
+      case 'condamine-lidar': {   // the whole LiDAR frame from the south east at about 25 degrees (chapter 11)
+        const hs = this.lidar && this.lidar.catalog && this.lidar.catalog.products.hillshade, b = (hs && hs.bounds) || [65.21657, -190.34231, 161.56857, -83.46231]
+        const x = (b[0] + b[2]) / 2, y = (b[1] + b[3]) / 2, span = Math.max(b[2] - b[0], b[3] - b[1])
+        return this.cameraTo({ x, y, z: this._groundZ(x, y), dist: span * (isMobile ? 2.4 : 1.75), az: 135, el: isMobile ? 32 : 25, shift: isMobile ? 0 : 0.18, lift: isMobile ? 0.3 : 0, transition })
+      }
       case 'trough': { const [x, y] = [771000, 7120500]; const tx = (x - this.model.cx) / 1000, ty = (y - this.model.cy) / 1000; return look(tx + 120, ty - 260, 150, tx, ty, -3 * this.model.exag) }
       case 'trough-cut': { const [x, y] = [771000, 7120500]; const tx = (x - this.model.cx) / 1000, ty = (y - this.model.cy) / 1000; return look(tx + 60, ty - 330, 120, tx, ty, -3.5 * this.model.exag) }
     }
@@ -430,7 +704,14 @@ class App {
     $$('.tab').forEach(t => t.addEventListener('click', () => this._showTab(t.dataset.tab)))
     $('#panel-collapse').addEventListener('click', () => this._togglePanel(false))
     $('#panel-open').addEventListener('click', () => this._togglePanel(true))
-    $$('#mode-switch button').forEach(b => b.addEventListener('click', () => b.dataset.appmode === 'story' ? this.enterStory(Math.max(0, this.story.i)) : this.enterExplore()))
+    $$('#mode-switch button').forEach(b => b.addEventListener('click', () => b.dataset.appmode === 'story' ? this.enterStory() : this.enterExplore()))
+    // the hint chip above the panel: close, or back to the chapter Explore came from
+    $('#explore-hint .eh-close').addEventListener('click', () => this._hideHint())
+    $('#explore-hint .eh-back').addEventListener('click', () => this.enterStory())
+    if (typeof ResizeObserver !== 'undefined') {
+      new ResizeObserver(() => this._measureHint()).observe($('#explore-hint'))
+      new ResizeObserver(() => document.documentElement.style.setProperty('--tl-h', `${$('#timeline').offsetHeight}px`)).observe($('#timeline'))
+    }
     // layers
     $('#layers-all').addEventListener('click', () => { this.model.setAllVisible(true); this.setSurface(false) })
     $('#layers-none').addEventListener('click', () => { this.model.setAllVisible(false); this.setSurface(true) })
@@ -445,7 +726,7 @@ class App {
     $('#tg-terrain').addEventListener('change', (e) => this.context.setTerrainVisible(e.target.checked))
     $('#tg-grid').addEventListener('change', (e) => this.context.setGridVisible(e.target.checked))
     $('#tg-faults').addEventListener('change', (e) => this._setFaults(e.target.checked))
-    $('#tg-xray').addEventListener('change', (e) => this.setXray(e.target.checked))
+    $$('#model-seg button').forEach(b => b.addEventListener('click', () => this.setModelState(b.dataset.model)))
     $$('#basemap-seg button').forEach(b => b.addEventListener('click', () => { $$('#basemap-seg button').forEach(x => x.classList.toggle('active', x === b)); this.context.setBasemap(b.dataset.bm) }))
     $('#tg-ao').addEventListener('change', (e) => this.viewer.setAO(e.target.checked))
     $('#tg-shadows').addEventListener('change', (e) => this.viewer.setShadows(e.target.checked))
@@ -458,8 +739,8 @@ class App {
     $('#azimuth').addEventListener('input', (e) => { this.section.setAzimuth(Number(e.target.value)); this._azLabel() })
     $('#offset').addEventListener('input', (e) => this.section.setOffset(Number(e.target.value)))
     $('#width').addEventListener('input', (e) => { this.section.setWidth(Number(e.target.value)); $('#width-val').textContent = `${e.target.value} km` })
-    $('#fence-clear').addEventListener('click', () => { this.section.clearFence(); this.fenceDrawing = true })
-    $('#fence-ghost').addEventListener('click', () => this.setGhost(!this.ghost))
+    $('#fence-clear').addEventListener('click', () => { this.section.clearFence(); this._armFence() })
+    $('#fence-ghost').addEventListener('click', () => this.setModelState(this.modelState === 'ghost' ? 'solid' : 'ghost'))
     $$('#cut-presets .chip').forEach(b => b.addEventListener('click', () => this.cutPreset(b.dataset.cutpreset)))
     $('#s2d-close').addEventListener('click', () => this._setCut('off'))
     // probe
@@ -481,20 +762,34 @@ class App {
     canvas.addEventListener('pointerup', (e) => {
       if (!down) return; const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y), dt = performance.now() - down.t; down = null
       if (moved > 6 || dt > 600) return
+      if (this.draw.active) return   // the draw tool (fence vertices) owns this click
       const ctx = this._pickContext(e.clientX, e.clientY)
       const hitPt = this._pickPoint(ctx, isMobile ? 18 : 10)
       if (hitPt) { this._openPoint(hitPt); return }
       if (this.probe.enabled) return   // the probe tool owns this click
-      if (this.section.mode === 'fence' && this.fenceDrawing) { const p = this._rayToModel(e.clientX, e.clientY); if (p) this.section.addFencePoint({ x: p.x, y: p.y }); return }
+      if (ctx.g && ctx.g.kind === 'qaqc' && ctx.g.lidar) { this._openQaqc(ctx.g.lidar); return }
       const poly = this._pickPolygon(ctx)
       if (poly) this._openPolygon(poly)
     })
-    canvas.addEventListener('dblclick', () => { if (this.section.mode === 'fence') this.fenceDrawing = false })
     if (isMobile) this._togglePanel(false)
   }
-  _showTab(name) { $$('.tab').forEach(t => { const on = t.dataset.tab === name; t.classList.toggle('active', on); t.setAttribute('aria-selected', on) }); $$('.tabpane').forEach(p => p.classList.toggle('active', p.dataset.pane === name)); this._togglePanel(true) }
+  /** Show a panel tab; a tab that does not exist (a profile written ahead of its stage) falls back to Data. */
+  _showTab(name, open = true) {
+    if (!$(`.tab[data-tab="${name}"]`)) name = 'data'
+    $$('.tab').forEach(t => { const on = t.dataset.tab === name; t.classList.toggle('active', on); t.setAttribute('aria-selected', on) }); $$('.tabpane').forEach(p => p.classList.toggle('active', p.dataset.pane === name))
+    if (this.lidarPanel) this.lidarPanel.setActive(name === 'lidar')
+    const tab = $(`.tab[data-tab="${name}"]`); if (tab && tab.scrollIntoView) tab.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    if (open) this._togglePanel(true)
+  }
   _togglePanel(open) { $('#panel').classList.toggle('collapsed', !open); $('#panel-open').hidden = open; $('#panel-collapse').setAttribute('aria-expanded', open); document.body.classList.toggle('sheet-open', !!open) }
-  _help(open) { const d = $('#help'); if (open) { this._updateStats(); if (!d.open) d.showModal() } else if (d.open) d.close() }
+  _help(open) { const d = $('#help'); if (open) { this._updateStats(); this._helpExtras(); if (!d.open) d.showModal() } else if (d.open) d.close() }
+  /** The bore search tool's help copy (Find a bore steps, About the data, the glossary), filled once from the card module. */
+  _helpExtras() {
+    if (this._helpDone || !this.boreCard) return
+    this._helpDone = true
+    const s = $('#help-steps'), a = $('#help-about'), g = $('#help-glossary')
+    if (s) s.innerHTML = this.boreCard.helpStepsHtml(); if (a) a.innerHTML = this.boreCard.helpAboutHtml(); if (g) g.innerHTML = this.boreCard.glossaryHtml()
+  }
   _azLabel() { const a = this.section.azimuth; const names = { 0: 'N to S', 45: 'NE to SW', 90: 'E to W', 135: 'NW to SE' }; const near = Object.keys(names).map(Number).find(x => Math.abs(x - a) < 3); $('#az-val').textContent = near !== undefined ? names[near] : `${a}°` }
   _cutControls(mode) { $('#cut-plane-ctls').hidden = !(mode === 'slice' || mode === 'slab'); $('#width-ctl').hidden = mode !== 'slab'; $('#cut-fence-ctls').hidden = mode !== 'fence' }
   _setCut(mode, showTab = true) {
@@ -502,10 +797,14 @@ class App {
     this._cutControls(mode)
     const [lo, hi] = this.section.offsetRange(); $('#offset').min = lo.toFixed(0); $('#offset').max = hi.toFixed(0)
     $('#azimuth').value = this.section.azimuth; $('#offset').value = this.section.offset; $('#width').value = this.section.width; this._azLabel()
-    this.fenceDrawing = mode === 'fence'
-    if (mode !== 'fence' && this.ghost) this.setGhost(false)
+    if (mode === 'fence') this._armFence(); else if (this.draw.active) this.draw.stop()
     this.section.setMode(mode)
     if (mode !== 'off' && showTab && this.appMode === 'explore') this._showTab('cut')
+  }
+  /** The fence is drawn with the shared ground tool: every vertex updates the fence, Esc clears it, a finished fence stays. */
+  _armFence() {
+    // keep: the finished trace stays on the ground, so the fence can be read against the map even with the model solid
+    this.draw.start('line', { keep: true, color: 0xffffff, hint: 'Fence: click to add vertices · double-click or Enter to finish · Esc clears', onChange: (pts) => this.section.setFencePoints(pts), onDone: (pts) => this.section.setFencePoints(pts), onCancel: () => this.section.clearFence() })
   }
   _onSectionChange() {
     const p = this.section.profile, sec = this.section
@@ -529,12 +828,14 @@ class App {
   }
   _rayToModel(clientX, clientY) {
     const ray = this._ray(clientX, clientY)
-    const hit = this.model.pick(ray), fp = this._footprintHit(ray)
-    if (hit && (!fp || hit.distance <= fp.distance)) return hit.point
-    if (fp) return fp.point
+    const hit = this.model.pick(ray), fp = this._footprintHit(ray), lp = this._lidarHit(ray)
+    const best = [hit, fp, lp].filter(Boolean).sort((a, b) => a.distance - b.distance)[0]
+    if (best) return best.point
     const p = new THREE.Vector3(); if (ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), p)) return p
     return null
   }
+  /** Nearest LiDAR patch or QA/QC cell under the ray (scene/lidar.js), or null. */
+  _lidarHit(ray) { return this.lidar ? this.lidar.pick(ray) : null }
   /** Nearest unclipped hit on the surface footprint (surface mode), or null. */
   _footprintHit(ray) {
     const fp = this.context.footprint; if (!fp || !fp.visible) return null
@@ -546,7 +847,9 @@ class App {
   }
   /** What the ray lands on: { point, kind: 'model' | 'footprint' | 'terrain', k } or null (the model layers, the surface footprint, the terrain outside). */
   _groundHit(ray) {
-    const hit = this.model.pick(ray), fp = this._footprintHit(ray)
+    // a ghost model under the ground surface is context, not a subject: hover and clicks go to the surface and its data
+    const hit = this.modelState === 'ghost' && this.surface ? null : this.model.pick(ray), fp = this._footprintHit(ray), lp = this._lidarHit(ray)
+    if (lp && (!hit || lp.distance <= hit.distance) && (!fp || lp.distance <= fp.distance)) return { point: lp.point, kind: lp.kind === 'qaqc' ? 'qaqc' : 'lidar', lidar: lp }
     if (hit && (!fp || hit.distance <= fp.distance)) return { point: hit.point, kind: 'model', k: hit.k }
     if (fp) return { point: fp.point, kind: 'footprint' }
     if (this.context.terrain) { const t = ray.intersectObject(this.context.terrain, false)[0]; if (t) return { point: t.point, kind: 'terrain' } }
@@ -580,12 +883,25 @@ class App {
     return ov.polygonAt(g.point.x, g.point.y, { kinds })
   }
   _openPoint(hit) {
+    this._rnSel = hit.key === 'reg' || hit.key === 'wu' ? this.data.points[hit.key].rn[hit.index] : null
     this.overlays.setSelected(hit.key, hit.index)
-    if (hit.key === 'reg') this.borePanel.showRegister(hit.index)
+    if (hit.key === 'reg') { this.borePanel.showRegister(hit.index); if (this.boreSearch) this.boreSearch.flagHidden(hit.index) }
     else if (hit.key === 'wu') this.borePanel.showWaterUse(hit.index)
     else this.borePanel.showCsg(hit.index)
   }
-  _openPolygon(hit) { this.overlays.setSelected(null, -1); this.borePanel.showPolygon(hit) }
+  _openPolygon(hit) { this._rnSel = null; this.overlays.setSelected(null, -1); this.borePanel.showPolygon(hit) }
+  /** A LiDAR QA/QC cell: OGIA's dataset name and note verbatim, with the readme. */
+  _openQaqc(hit) {
+    const c = hit.cell, bp = this.borePanel, cat = this.lidar.catalog
+    this._rnSel = null; if (this.overlays) this.overlays.setSelected(null, -1)
+    bp.body.innerHTML = ''
+    bp._head('LiDAR QA/QC note', 'rgb(160,82,70)', `${tidy(c.dataset)} · ${c.kind === 'step' ? 'elevation step' : 'accuracy note'}`)
+    bp._p(tidy(c.note), 'bp-lead')
+    const x = (c.x0 + c.x1) / 2 * 1000 + this.model.cx, y = (c.y0 + c.y1) / 2 * 1000 + this.model.cy
+    bp._p(`1 km cell centred on E ${fmt(x)} N ${fmt(y)} (MGA zone 55). OGIA flags steps and accuracy limits it found while checking each capture; treat elevation differences inside the cell with care.`)
+    bp._links([['LiDAR readme (PDF)', cat && cat.readme ? cat.readme : 'https://www.dlgwv.qld.gov.au/__data/assets/pdf_file/0003/1713837/lidar-tool-readme.pdf']])
+    bp.show()
+  }
   _pointLabel(hit) {
     const D = this.data, L = D.lookups, i = hit.index, color = `#${this.overlays.colourFn(hit.key)(i).getHexString()}`
     if (hit.key === 'reg') { const P = D.points.reg; const cat = L.cat[P.cat[i]]; return { color, title: `Bore RN ${P.rn[i]}`, sub: `${L.regFormations[P.form[i]] || 'formation not recorded'} · ${CAT_LABELS[cat] || cat}` } }
@@ -643,11 +959,16 @@ class App {
       const pt = this._pickPoint(ctx, 9)
       if (pt) { clearK(); place(e, named(this._pointLabel(pt))); canvas.style.cursor = 'pointer'; return }
       const poly = this.probe.enabled ? null : this._pickPolygon(ctx, true)
-      canvas.style.cursor = poly ? 'pointer' : ''
+      canvas.style.cursor = poly || (g && g.kind === 'qaqc') ? 'pointer' : ''
+      // the LiDAR line (D10.3 item 6): the patch height, or the 64 m elevation and change inside the frame, while the tab is active or the drape is on
+      const ld = g && this.lidarPanel ? this.lidarPanel.hoverLine(g) : null
+      const ldLine = ld ? `<small class="sub ldl">${ld.html}</small>` : ''
       if (!g || g.kind !== 'model') {
         clearK()
-        if (poly) place(e, named(this._polygonLabel(poly))); else chip.hidden = true
-        if (g && !this._timelapsing) this._readoutAt(g.point)
+        if (poly) place(e, named(this._polygonLabel(poly)) + ldLine)
+        else if (ld) place(e, `<i style="background:${ld.color}"></i><span><small class="ldl">${ld.html}</small></span>`)
+        else chip.hidden = true
+        if (g && !this._timelapsing && !this.draw.active) this._readoutAt(g.point)
         return
       }
       if (hoverK !== g.k) { clearK(); hoverK = g.k; this.model.setHighlight(g.k, true); this.viewer.requestRender() }
@@ -658,8 +979,9 @@ class App {
       const depth = col && Number.isFinite(col.ground) ? col.ground - localZ : NaN
       const Lc = col && col.layers.find(l => l.k === g.k)
       const under = poly ? `<small class="sub">${this._polygonLabel(poly).title}</small>` : ''
-      place(e, `<i style="background:${this.model.layerColor(g.k)}"></i><span>${f.k} · ${f.name}${under}</span><small>${fmt(localZ)} m AHD${Number.isFinite(depth) && depth > 1 ? ` · ${fmt(depth)} m deep` : ''}${Lc && Lc.active ? ` · ${fmt(Lc.thick)} m thick` : ''}</small>`)
-      if (!this._timelapsing) this._readoutAt(g.point)
+      const onGround = !(Number.isFinite(depth) && depth > 1)   // the land surface of the model carries the LiDAR line too
+      place(e, `<i style="background:${this.model.layerColor(g.k)}"></i><span>${f.k} · ${f.name}${under}${onGround ? ldLine : ''}</span><small>${fmt(localZ)} m AHD${Number.isFinite(depth) && depth > 1 ? ` · ${fmt(depth)} m deep` : ''}${Lc && Lc.active ? ` · ${fmt(Lc.thick)} m thick` : ''}</small>`)
+      if (!this._timelapsing && !this.draw.active) this._readoutAt(g.point)
     })
     canvas.addEventListener('pointerleave', () => { chip.hidden = true; canvas.style.cursor = ''; clearK() })
   }
@@ -675,12 +997,27 @@ class App {
       if (e.target.matches('input, textarea')) return
       const k = e.key.toLowerCase()
       const presets = ['overview', 'north', 'south', 'top', 'trough', 'condamine']
-      if (k === 't') { this.appMode === 'story' ? this.enterExplore() : this.enterStory(Math.max(0, this.story.i)); e.preventDefault(); return }
+      if (k === 't') { this.appMode === 'story' ? this.enterExplore() : this.enterStory(); e.preventDefault(); return }
       if (k === '?') { this._help(!$('#help').open); e.preventDefault(); return }
-      if (k === 'escape') { this._help(false); this.borePanel.hide(); if (this.section.mode === 'fence') this.section.clearFence(); e.preventDefault(); return }
+      // "/" finds a bore: the Data tab with the registration number field focused (Explore only)
+      if (k === '/' && this.appMode === 'explore' && this.boreSearch && !e.metaKey && !e.ctrlKey && !e.altKey) { this._showTab('data'); this.boreSearch.focusRN(); e.preventDefault(); return }
+      // Esc: the hint chip first, then the search suggestions and the not found card, the help, a detail card and a finished fence (the draw tool takes Esc itself while drawing)
+      if (k === 'escape') {
+        e.preventDefault()
+        if (!$('#explore-hint').hidden) { this._hideHint(); return }
+        if (this.boreSearch && this.boreSearch.escape()) return
+        this._help(false); this.borePanel.hide()
+        if (this.section.mode === 'fence') { this.section.clearFence(); this._armFence() }
+        return
+      }
       if (this.appMode === 'story') return   // the story engine owns the arrows and space
       const tl = this.timeline && this.timeline.available ? this.timeline : null
       if (k === ' ' && tl && e.target.tagName !== 'BUTTON') { tl.toggle(); e.preventDefault(); return }
+      // the LiDAR tab's keys (D10.3 item 7), only while it is the active tab: N a new transect, I read a point
+      if (this.lidarPanel && this.lidarPanel.active && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        if (k === 'n') { this.lidarPanel.startTool('transect'); e.preventDefault(); return }
+        if (k === 'i') { this.lidarPanel.startTool('inspect'); e.preventDefault(); return }
+      }
       if (/^[1-6]$/.test(k)) this.preset(presets[Number(k) - 1])
       else if (k === 's') this._setCut(this.section.mode === 'slice' ? 'off' : 'slice')
       else if (k === 'b') this._setCut(this.section.mode === 'slab' ? 'off' : 'slab')
@@ -695,7 +1032,6 @@ class App {
         else return
       }
       else if (k === 'h') this._togglePanel($('#panel').classList.contains('collapsed'))
-      else if (k === 'enter') { if (this.section.mode === 'fence') this.fenceDrawing = false }
       else return
       e.preventDefault()
     })
@@ -722,7 +1058,7 @@ class App {
   }
 
   // ---------------------------------------------------------------- misc
-  _toast(msg) { let t = $('.toast'); if (!t) { t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status'); Object.assign(t.style, { position: 'absolute', left: '50%', top: '18px', transform: 'translateX(-50%)', background: 'var(--glass-strong)', border: '1px solid var(--line-strong)', borderRadius: '10px', padding: '8px 14px', zIndex: 50, fontSize: '13px', transition: 'opacity .3s', maxWidth: 'min(520px, 90vw)', textAlign: 'center' }); document.body.appendChild(t) } t.textContent = msg; t.style.opacity = 1; clearTimeout(this._toastT); this._toastT = setTimeout(() => t.style.opacity = 0, 3200) }
+  _toast(msg) { toast(msg) }
   _share() {
     this._syncUrl()
     const data = { title: 'Surat Underground', text: 'Beneath the Surat: groundwater, gas and the people who watch it', url: location.href }
@@ -760,17 +1096,19 @@ class App {
     const q = new URLSearchParams()
     if (this.kiosk) q.set('kiosk', '1')
     if (this.appMode === 'story') { q.set('v', 'story'); q.set('ch', String(Math.max(0, this.story.i))); history.replaceState(null, '', `#${q.toString()}`); return }
-    q.set('v', 'explore')
+    q.set('v', 'explore'); q.set('ch', String(this.story.lastIndex))   // the chapter Explore came from, so a reload still finds its way back
     const c = this.viewer.controls, p = new THREE.Vector3(), t = new THREE.Vector3(); c.getPosition(p); c.getTarget(t)
     q.set('c', [p.x, p.y, p.z, t.x, t.y, t.z].map(v => v.toFixed(1)).join(','))
     q.set('e', this.state.exag); if (this.state.explode) q.set('x', this.state.explode)
     if (this.mode && this.mode !== 'formation') q.set('m', this.mode); if (this.contourIdx) q.set('k', this.contourIdx)
     const vis = [...this.model.layers.values()].map(L => L.visible ? '1' : '0').join(''); if (vis.includes('0')) q.set('l', vis)
+    if (this.modelState !== 'solid') q.set('md', this.modelState)
+    if (this._rnSel && !this.borePanel.root.hidden) q.set('rn', String(this._rnSel))
     if (this.section.mode === 'slice' || this.section.mode === 'slab') q.set('s', `${this.section.mode},${this.section.azimuth},${this.section.offset.toFixed(1)},${this.section.width}`)
     if (this.probe.column) q.set('p', `${this.probe.column.x.toFixed(0)},${this.probe.column.y.toFixed(0)}`)
     if (this.overlays) {
       const ov = this.overlays
-      const on = Object.entries(ov.visible).filter(([k, v]) => v && !['cma', 'towns', 'mineLabels'].includes(k)).map(([k]) => k); if (on.length) q.set('o', on.join('.'))
+      const on = Object.entries(ov.visible).filter(([k, v]) => v && !['cma', 'towns', 'mineLabels', 'contours'].includes(k)).map(([k]) => k); if (on.length) q.set('o', on.join('.'))   // contours travel as ct=
       const off = ['cma', 'towns'].filter(k => !ov.visible[k]); if (off.length) q.set('off', off.join('.'))
       const d3 = POINT_KEYS.filter(k => ov.is3D(k)); if (d3.length) q.set('d3', d3.join('.'))
       if (ov.year !== ALL_YEARS) q.set('yr', ov.year)
@@ -779,28 +1117,36 @@ class App {
       if (ov.pointMode.wu !== 'formation') q.set('ws', ov.pointMode.wu)
       if (ov.pointMode.reg !== 'category') q.set('rs', ov.pointMode.reg)
       if (ov.showPlanned) q.set('pl', '1')
-      if (!ov.regAffectedOnly) q.set('ab', '1')
       if (ov.sizeByVolume) q.set('sv', '1')
       if (ov.columns.regByDrilled) q.set('rd', '1')
+      const hs = ov.heatSets(); if (hs.length) q.set('hm', hs.length === 2 ? 'both' : hs[0]); if (ov.heat.radius !== 2.5) q.set('hr', String(ov.heat.radius))   // the water explorer's heat maps
     }
     if (this.surface) q.set('sf', '1')
+    if (this.lidarPanel) this.lidarPanel.stateForUrl(q)   // ld, lf, lq, lm
+    if (this.boreSearch) this.boreSearch.stateForUrl(q)   // cat, preset, fm, ct, near
+    if (this.boreCard) this.boreCard.stateForUrl(q)   // cmp
     history.replaceState(null, '', `#${q.toString()}`)
   }
   _applyUrlState() {
     const h = location.hash.slice(1); if (!h) return null
     const q = new URLSearchParams(h); this._applying = true
-    const result = { mode: q.get('v') === 'explore' ? 'explore' : 'story', chapter: Number(q.get('ch') || 0) }
+    // a bare #rn=<number> is a bore link: Explore, with the bore selected (see _intro)
+    const mode = q.get('v') === 'explore' || (!q.get('v') && q.has('rn')) ? 'explore' : 'story'
+    const result = { mode, chapter: Number(q.get('ch') || 0), hadChapter: q.has('ch'), rn: q.get('rn') || null, hadView: q.has('md') || q.has('sf') || q.has('l') }
     try {
       if (result.mode === 'explore') {
+        if (q.has('ch')) this.story.lastIndex = result.chapter   // the chapter Explore came from (the round trip)
         if (q.get('e')) this.setExaggeration(Number(q.get('e')))
         if (q.get('x')) this.state.explode = Number(q.get('x'))
         if (q.get('m')) this.setMode(q.get('m'))
         if (q.get('k')) this.setContour(Number(q.get('k')))
         if (q.get('l')) { const v = q.get('l'); [...this.model.layers.values()].forEach((L, i) => this.model.setVisible(L.k, v[i] !== '0')) }
+        if (q.get('md')) this.setModelState(q.get('md'))
         if (q.get('s')) { const [mode, az, off, w] = q.get('s').split(','); this.section.azimuth = Number(az); this.section.offset = Number(off); this.section.width = Number(w); this._setCut(mode, false) }
         if (q.get('c')) { const v = q.get('c').split(',').map(Number); this.viewer.controls.setLookAt(v[0], v[1], v[2], v[3], v[4], v[5], false); this._urlHadCamera = true }
         if (q.get('p')) { const [x, y] = q.get('p').split(',').map(Number); setTimeout(() => this.probe.probeXY(x, y), 50) }
         if (q.get('sf') === '1') this.setSurface(true)
+        if (this.lidarPanel) this.lidarPanel.applyUrl(q)
         if (this.overlays) {
           const ov = this.overlays, list = (key) => (q.get(key) || '').split('.').filter(k => k in ov.visible)
           const on = {}; for (const k of list('o')) on[k] = true; if (on.mines) on.mineLabels = true; ov.setMany(on)
@@ -809,9 +1155,12 @@ class App {
           if (q.get('wr')) ov.setWellSize(Math.min(400, Math.max(40, Number(q.get('wr')) || 120)))
           if (q.get('cs')) this.setPointStyle('csg', q.get('cs')); if (q.get('ws')) this.setPointStyle('wu', q.get('ws')); if (q.get('rs')) this.setPointStyle('reg', q.get('rs'))
           if (q.get('pl') === '1') ov.setShowPlanned(true)
-          if (q.get('ab') === '1') ov.setRegFilter(false)
+          if (this.boreSearch) { const bs = this.boreSearch.applyUrl(q); if (bs.near) result.near = bs.near }   // cat (and the older ab), preset, fm, ct, near
+          if (this.boreCard) this.boreCard.applyUrl(q)   // cmp, applied once the bore of rn= is open
           if (q.get('sv') === '1') ov.setSizeByVolume(true)
           if (q.get('rd') === '1') ov.setRegByDrilled(true)
+          if (q.get('hr')) ov.setHeatRadius(Number(q.get('hr')))
+          const hm = q.get('hm'); if (hm) for (const k of ['csg', 'wu']) if (hm === 'both' || hm === k) ov.setHeat(k, true)   // hm=csg|wu|both
           if (q.get('yr')) { const y = Number(q.get('yr')); if (y >= 1995 && y <= 2060) this.setYear(y) }
           this.dataPanel.sync()
         }

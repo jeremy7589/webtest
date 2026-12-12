@@ -6,6 +6,7 @@ export class StoryEngine extends EventTarget {
     super()
     this.app = app; this.root = root; this.chapters = chapters
     this.i = -1; this.autoAdvance = autoAdvance; this.kiosk = kiosk
+    this.last = 0   // the chapter the story was on when it stopped: Explore returns to it
     this._cancelAnim = null; this._timer = null; this._idleTimer = null
     this.els = {
       card: root.querySelector('.story-card'), kicker: root.querySelector('.story-kicker'), title: root.querySelector('.story-title'), body: root.querySelector('.story-body'),
@@ -33,6 +34,11 @@ export class StoryEngine extends EventTarget {
 
   get active() { return this.i >= 0 }
   get chapter() { return this.chapters[this.i] }
+  /** The current chapter while the story runs, else the one it stopped on (0 before the first run). */
+  get lastIndex() { return this.i >= 0 ? this.i : this.last }
+  set lastIndex(v) { v = Number(v); if (Number.isFinite(v)) this.last = Math.max(0, Math.min(this.chapters.length - 1, Math.round(v))) }
+  /** The chapter Explore came from (or will return to), for the chapter aware profile. */
+  get lastChapter() { return this.chapters[this.lastIndex] }
 
   _buildRail() {
     const rail = this.els.rail; rail.innerHTML = ''
@@ -43,9 +49,11 @@ export class StoryEngine extends EventTarget {
     this.dots = [...rail.children]
   }
 
-  start(i = 0) { this.root.hidden = false; this.go(i); this.dispatchEvent(new CustomEvent('start')) }
-  stop() { this._clearTimers(); if (this._cancelAnim) { this._cancelAnim(); this._cancelAnim = null } this.i = -1; this.root.hidden = true; this.dispatchEvent(new CustomEvent('stop')) }
-  next() { if (this.i + 1 < this.chapters.length) this.go(this.i + 1); else if (this.kiosk || this.autoAdvance) this.go(0) }
+  /** Show the story at chapter i; with no argument, at the chapter it stopped on (the round trip from Explore). */
+  start(i) { if (i === undefined || i === null) i = this.last; this.root.hidden = false; this.go(i); this.dispatchEvent(new CustomEvent('start')) }
+  stop() { this._clearTimers(); if (this._cancelAnim) { this._cancelAnim(); this._cancelAnim = null } if (this.i >= 0) this.last = this.i; this.i = -1; this.root.hidden = true; this.dispatchEvent(new CustomEvent('stop')) }
+  /** The next chapter; after the last one a kiosk starts again and anyone else goes on to Explore (the button says so). */
+  next() { if (this.i + 1 < this.chapters.length) this.go(this.i + 1); else if (this.kiosk || this.autoAdvance) this.go(0); else this.app.enterExplore() }
   prev() { if (this.i > 0) this.go(this.i - 1) }
 
   go(i) {
@@ -84,6 +92,12 @@ export class StoryEngine extends EventTarget {
     if (c.animate) { try { this._cancelAnim = c.animate(this.app, this) || null } catch (e) { console.error('animate failed', c.id, e) } }
     this._arm()
     this.dispatchEvent(new CustomEvent('chapter', { detail: { index: i, chapter: c } }))
+  }
+  /** Build the current chapter's figure if it is still empty (data that arrives after the chapter opened, like the bore series). */
+  refreshFigure() {
+    const c = this.chapters[this.i], E = this.els
+    if (!c || !c.figure || !E.figure || E.figure.childElementCount) return
+    try { const f = c.figure(this.app); if (f) E.figure.appendChild(f) } catch (e) { console.error('figure failed', c.id, e) }
   }
 
   // --- auto-advance / kiosk idle --------------------------------------------
