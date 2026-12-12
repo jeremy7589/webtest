@@ -172,7 +172,7 @@ async function desktop(browser) {
   for (const i of [1, 5, 6, 7, 8, 10, 11, 13]) {
     await step(`story chapter ${i}`, async () => {
       await page.evaluate((i) => window.app.enterStory(i), i)
-      await page.waitForFunction((i) => window.app.story.i === i, i, { timeout: 20000 })
+      await page.waitForFunction((i) => window.app.story.i === i, i, { timeout: 60000, polling: 250 })   // go() sets i at once; the main thread then builds the chapter (about 10 s for chapter 8 under software rendering, more with a page full of state)
       if (i === 7 || i === 8) await heatReady(page)
       if (i === 11) {
         const drapeOk = await page.waitForFunction(() => window.app.lidar.drape.mode === 'both', null, { timeout: 60000 }).then(() => true).catch(() => false)
@@ -201,7 +201,7 @@ async function desktop(browser) {
   await step('round trip', async () => {
     const last = nChapters - 1
     await page.evaluate((i) => window.app.enterStory(i), last)
-    await page.waitForFunction((i) => window.app.story.i === i, last, { timeout: 20000 })
+    await page.waitForFunction((i) => window.app.story.i === i, last, { timeout: 60000, polling: 250 })
     await page.waitForTimeout(600)
     await click(page, '#story .story-next'); await page.waitForTimeout(800)
     const a = await page.evaluate(() => ({ mode: window.app.appMode, chip: !document.querySelector('#explore-hint').hidden, chipText: document.querySelector('#explore-hint').innerText.replace(/\s+/g, ' ').trim(), hash: location.hash }))
@@ -218,7 +218,7 @@ async function desktop(browser) {
     const ok = a.mode === 'explore' && a.chip && b.mode === 'story' && b.i === last && c.mode === 'explore' && d.mode === 'story' && d.i === last
     row('RT', ok, f1, `next: ${a.mode} chip ${a.chip} "${a.chipText.slice(0, 60)}"; switch: ${b.mode} ch ${b.i}; T: ${c.mode}; back: ${d.mode} ch ${d.i}`)
     // Explore from chapter 10 through the chapter's own button: the hint chip and the pulsed focus rows (the "splash" of the published bore tool)
-    await page.evaluate(() => window.app.enterStory(10)); await page.waitForFunction(() => window.app.story.i === 10, null, { timeout: 20000 }); await page.waitForTimeout(800)
+    await page.evaluate(() => window.app.enterStory(10)); await page.waitForFunction(() => window.app.story.i === 10, null, { timeout: 60000, polling: 250 }); await page.waitForTimeout(800)
     await click(page, '#story .story-explore'); await page.waitForTimeout(900)
     const e = await page.evaluate(() => ({ mode: window.app.appMode, tab: (document.querySelector('.tab[aria-selected="true"]') || { dataset: {} }).dataset.tab, chip: document.querySelector('#explore-hint').innerText.replace(/\s+/g, ' ').trim(), pulsed: [...document.querySelectorAll('.focus-pulse')].map(e => e.dataset.key || e.id), hash: location.hash }))
     log('  explore from 10:', J(e))
@@ -231,7 +231,7 @@ async function desktop(browser) {
   // ---- LiDAR: Explore the LiDAR from chapter 11 (Advanced, Compare two, A and B generated at Cecil Plains)
   let genWall = null
   await step('L6 explore the LiDAR from chapter 11 (compare two)', async () => {
-    await page.evaluate(() => window.app.enterStory(11)); await page.waitForFunction(() => window.app.story.i === 11 && window.app.lidar.drape.mode === 'both', null, { timeout: 60000 }); await page.waitForTimeout(1500)
+    await page.evaluate(() => window.app.enterStory(11)); await page.waitForFunction(() => window.app.story.i === 11 && window.app.lidar.drape.mode === 'both', null, { timeout: 60000, polling: 250 }); await page.waitForTimeout(1500)
     await clickText(page, '#story', /Explore the LiDAR/); await page.waitForTimeout(600)
     const s0 = await page.evaluate(() => ({ mode: window.app.appMode, tab: (document.querySelector('.tab[aria-selected="true"]') || { dataset: {} }).dataset.tab, adv: document.body.classList.contains('ld-adv'), compareHidden: document.querySelector('#ld-compare').hidden, exag: window.app.state.exag, status: document.querySelector('#ld-status').textContent }))
     log('  after the CTA:', J(s0))
@@ -318,6 +318,7 @@ async function desktop(browser) {
     const files = []
     for (const style of ['md', 'tint', 'contours', 'slope']) {
       await page.selectOption('#ld-style', style); await page.waitForTimeout(200)
+      await page.waitForFunction(() => !window.app.lidarPanel.gen.busy, null, { timeout: 120000, polling: 250 })   // a style change redraws the surfaces on the ground first; Generate is disabled while it does
       const extra = await page.evaluate(() => ({ ramps: document.querySelector('#ld-ramp-ctl').hidden ? null : [...document.querySelectorAll('#ld-ramp option')].map(o => o.textContent.trim()), intervals: document.querySelector('#ld-int-ctl').hidden ? null : [...document.querySelectorAll('#ld-interval option')].map(o => o.textContent.trim()) }))
       const t0 = Date.now()
       await click(page, '#ld-gen')
@@ -807,7 +808,8 @@ async function desktop(browser) {
 
   await step('B3 B18 nearby: address, radius, rows, location, empty state', async () => {
     await page.evaluate(() => { window.app.borePanel.hide(); window.app.boreSearch.resetFilters() })
-    await page.fill('#bs-addr', 'Cecil Pl'); await page.waitForTimeout(600)
+    await page.fill('#bs-addr', 'Cecil Pl')
+    await page.waitForFunction(() => document.querySelectorAll('#bs-addr-suggest button').length > 0, null, { timeout: 30000, polling: 200 }).catch(() => null)   // the 250 ms debounce can wait on a long software rendered frame
     const sug = await page.evaluate(() => [...document.querySelectorAll('#bs-addr-suggest button')].map(b => b.innerText.replace(/\s+/g, ' ').trim()))
     await page.fill('#bs-addr', 'Cecil Plains'); await page.evaluate(() => document.querySelector('#bs-addr-form').requestSubmit())
     await page.waitForFunction(() => document.querySelector('#bore-panel.nearby') && !document.querySelector('#bore-panel').hidden, null, { timeout: 20000 }); await page.waitForTimeout(400)
