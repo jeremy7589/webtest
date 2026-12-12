@@ -154,6 +154,7 @@ body.has-section .hud { bottom: calc(262px + var(--safe-bottom)); }
 .mono, .probe-row .v, .ctl > span b, .ramp-labels, .scalebar { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 
 .hover-chip { position: absolute; z-index: 7; pointer-events: none; background: var(--glass-strong); border: 1px solid var(--line-strong); border-radius: 8px; padding: 6px 9px; font-size: 12px; transform: translate(14px, 14px); box-shadow: var(--shadow); display: flex; align-items: center; gap: 8px; }
+.hover-chip[hidden] { display: none; }
 .hover-chip i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
 .hover-chip small { color: var(--muted); font-family: var(--mono); font-size: 10.5px; }
 

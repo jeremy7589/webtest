@@ -38,6 +38,9 @@ const MEASURE_HINT = 'Pick Distance or Area, then click on the map. Double-click
 const MEASURE_NOTE = 'Distance reports direct, horizontal and vertical separation. Area measurements use a planar calculation and do not represent terrain surface area.'
 const GOTO_NOTE = 'WGS84 decimal degrees, latitude then longitude.'
 const SEARCH_PLACEHOLDER = 'Find an address, place or Lot/Plan (e.g. 235AG1047)'
+const GENERATE_NOTE = 'Changing the captures or the style regenerates automatically; moving the camera needs a press of Generate.'
+const SIMPLE_HINT = 'Other styles, Generate terrain, Compare two and vertical exaggeration are in Advanced (top of this tab).'
+const MAX_HEAT_M = 8000   // the largest heat map square (the largest Generate size)
 const STRIP_T0 = Date.UTC(2014, 5, 1), STRIP_T1 = Date.UTC(2027, 0, 1)
 const DAY = 86400000, YEAR_MS = 365.25 * DAY
 const MAGNIFIER = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>'
@@ -87,8 +90,9 @@ export class LidarPanel {
     this.gen = { style: 'hs', ramp: 'terrain', interval: 'auto', size: 4000, mode: 'single', a: 'e2025', b: 'e2026', busy: false }
     this.transect = null       // { points: [[x, y]], sample: { n, length, dist, x, y, z }, ids, sampled: Set, pending }
     this.inspect = null        // { x, y, lon, lat, mga, rows, lotplan, qaqc }
-    this.change = { a: null, b: null, threshold: 0.05, auto: true, view: 'dz' }
-    this.chart2 = { stat: 'mean', common: false }
+    this.change = { a: null, b: null, threshold: 0.05, auto: true, view: 'dz', pending: null }   // pending: { a, b } chosen while Update automatically is off, applied by Sample
+    this.chart2 = { stat: 'mean', common: true }
+    this._urlLoad = null       // generated surface, compare and charted set from a shared link, applied once the catalogue is ready
     this.heat = { metric: 'net', detail: 140, rateThr: 0.005, tiltThr: 0.10, hide: true, opacity: 0.85, area: null, grids: null, gridKey: '', result: null, busy: false }
     this.measure = { tool: null }
     this.labels = { A: null, B: null }; this.marker = null
@@ -125,7 +129,7 @@ export class LidarPanel {
   <div class="dgroup-title">On the model</div>
   <div class="ditem on ld-item" data-key="drape">
     <div class="seg sm" id="ld-drape-seg" role="group" aria-label="Drape"><button type="button" data-drape="off">Off</button><button type="button" data-drape="hillshade">Hillshade</button><button type="button" data-drape="change">Change</button><button type="button" data-drape="both">Both</button></div>
-    <label class="ctl"><span>Drape opacity <b id="ld-op-val">95%</b></span><input type="range" id="ld-op" min="20" max="100" step="5" value="95" aria-label="Drape opacity" /></label>
+    <label class="ctl"><span>Drape opacity <b id="ld-op-val">95%</b></span><input type="range" id="ld-op" min="10" max="100" step="5" value="95" aria-label="Drape opacity" /></label>
     <div id="ld-change-ctls">
       <div class="ld-bar" id="ld-dz-bar" style="background:${heatBarCss('net')}"></div>
       <div class="ld-bar-labels"><span>lower <b id="ld-dz-lo">−0.30 m</b></span><span>no change</span><span><b id="ld-dz-hi">+0.30 m</b> higher</span></div>
@@ -168,6 +172,7 @@ export class LidarPanel {
   </div>
   <div class="row gap wrap ld-sizes"><span class="ld-lab">Size</span>${SIZES.map(s => `<button type="button" class="chip xs${s === 4000 ? ' active' : ''}" data-size="${s}">${s / 1000} km</button>`).join('')}<span class="hint ld-cell" id="ld-cell">8 m cells</span></div>
   <div class="row gap wrap"><button type="button" class="chip primary" id="ld-gen">Generate at the view centre</button><button type="button" class="chip" id="ld-gen-cancel" hidden>Cancel</button><button type="button" class="chip" id="ld-clear">Clear</button></div>
+  <div class="hint">${GENERATE_NOTE}</div>
   <div class="ld-status" id="ld-status" role="status"></div>
   <div class="ld-prog" id="ld-prog" hidden><div class="ld-prog-bar"><i></i></div><span></span></div>
   <div id="ld-legend" class="ld-legend"></div>
@@ -208,6 +213,7 @@ export class LidarPanel {
   <div class="ld-result" id="ld-measure-out" hidden></div>
   <div class="hint">${MEASURE_NOTE}</div>
   <div class="hint ld-keys">${KEYS_HINT}</div>
+  <div class="hint simple-only">${SIMPLE_HINT}</div>
 </div>
 <div class="dgroup" data-group="ld-goto">
   <div class="dgroup-title">Go to coordinates</div>
@@ -221,14 +227,14 @@ export class LidarPanel {
   <div class="hint" id="ld-search-out"></div>
 </div>
 <div class="dgroup adv-only" data-group="ld-exag">
-  <div class="dgroup-title">Vertical exaggeration</div>
+  <div class="dgroup-title">Vertical exaggeration <b class="ld-exag-now" id="ld-exag-now"></b></div>
   <div class="row gap wrap" id="ld-exag">${EXAG_CHIPS.map(e => `<button type="button" class="chip xs" data-exag="${e}">${e}×</button>`).join('')}</div>
   <div class="hint">Vertical exaggeration applies to the whole scene, generated surfaces included; the View tab has the full range.</div>
 </div>
 <div class="dgroup adv-only" data-group="ld-exports">
   <div class="dgroup-title">Session and exports</div>
   <div class="row gap wrap"><button type="button" class="chip" id="ld-share">Share</button><button type="button" class="chip" id="ld-save">Save session</button><button type="button" class="chip" id="ld-open">Open session</button><button type="button" class="chip" id="ld-export">Export analysis JSON</button><input type="file" id="ld-open-file" accept="application/json,.json" hidden /></div>
-  <div class="hint">Share copies this view's address. Save session keeps this tab's settings, the transect, the read point and the generated surfaces as JSON; Export analysis JSON adds the sampled values and a manifest of the source services.</div>
+  <div class="hint">Share copies a link to this view with the transect, the read point, the generated surfaces, the comparison and the charted captures. Save session keeps this tab's settings, the transect, the read point and the generated surfaces as JSON; Export analysis JSON adds the sampled values and a manifest of the source services.</div>
 </div>
 <details class="ld-data" id="ld-data">
   <summary>Data and sources</summary>
@@ -247,7 +253,7 @@ export class LidarPanel {
       hmMetric: q('ld-hm-metric'), hmDetail: q('ld-hm-detail'), hmThr: q('ld-hm-thr'), hmThrLab: q('ld-hm-thr-lab'), hmHide: q('ld-hm-hide'), hmOp: q('ld-hm-op'), hmOpVal: q('ld-hm-op-val'), hmRun: q('ld-hm-run'), hmDraw: q('ld-hm-draw'), hmCancel: q('ld-hm-cancel'), hmClear: q('ld-hm-clear'), hmArea: q('ld-hm-area'), hmProg: q('ld-hm-prog'), hmResult: q('ld-hm-result'), hmBar: q('ld-hm-bar'), hmLo: q('ld-hm-lo'), hmMid: q('ld-hm-mid'), hmHi: q('ld-hm-hi'), hmTiles: q('ld-hm-tiles'), hmPlaces: q('ld-hm-places'), hmBundle: q('ld-hm-bundle'), hmCsv: q('ld-hm-csv'),
       tools: this.root.querySelector('.ld-tools'), transect: q('ld-transect'), inspect: q('ld-inspect'), measureClear: q('ld-measure-clear'), measureOut: q('ld-measure-out'),
       gotoForm: q('ld-goto-form'), goto: q('ld-goto'), searchForm: q('ld-search-form'), search: q('ld-search'), suggest: q('ld-suggest'), searchOut: q('ld-search-out'),
-      exag: q('ld-exag'), share: q('ld-share'), save: q('ld-save'), open: q('ld-open'), openFile: q('ld-open-file'), export: q('ld-export'),
+      exag: q('ld-exag'), exagNow: q('ld-exag-now'), share: q('ld-share'), save: q('ld-save'), open: q('ld-open'), openFile: q('ld-open-file'), export: q('ld-export'),
       sourceNote: q('ld-source-note'), services: q('ld-services'), recheck: q('ld-recheck'), foot: q('ld-foot'), data: q('ld-data'),
     }
   }
@@ -269,19 +275,19 @@ export class LidarPanel {
     E.caps.addEventListener('change', (e) => {
       const t = e.target
       if (t.matches('input[data-chart]')) this._setCharted(t.dataset.chart, t.checked)
-      else if (t.matches('input[name="ld-surface"]')) { this.surfaceId = t.value; this._syncStatus() }
+      else if (t.matches('input[name="ld-surface"]')) { this.surfaceId = t.value; this._syncStatus(); if (this.gen.mode === 'single') this._regenerate() }
     })
     E.caps.addEventListener('click', (e) => { const b = e.target.closest('.ld-zoom'); if (b) this.flyToCapture(b.dataset.id) })
     // generate and compare
     E.genmode.querySelectorAll('button').forEach(b => b.addEventListener('click', () => this.setGenMode(b.dataset.genmode)))
-    E.cmpA.addEventListener('change', () => { this.gen.a = E.cmpA.value; this._syncCompareUi() })
-    E.cmpB.addEventListener('change', () => { this.gen.b = E.cmpB.value; this._syncCompareUi() })
+    E.cmpA.addEventListener('change', () => { this.gen.a = E.cmpA.value; this._syncCompareUi(); this._renderStrip(); this._regenerate() })
+    E.cmpB.addEventListener('change', () => { this.gen.b = E.cmpB.value; this._syncCompareUi(); this._renderStrip(); this._regenerate() })
     E.swap.addEventListener('click', () => this.swapAB())
     E.solid.querySelectorAll('button').forEach(b => b.addEventListener('click', () => this.setSolid(b.dataset.solid)))
     E.ghost.addEventListener('input', () => this.setGhost(Number(E.ghost.value)))
-    E.style.addEventListener('change', () => { this.gen.style = E.style.value; this._syncStyleUi(); this._syncStatus() })
-    E.ramp.addEventListener('change', () => { this.gen.ramp = E.ramp.value })
-    E.interval.addEventListener('change', () => { this.gen.interval = E.interval.value === 'auto' ? 'auto' : Number(E.interval.value) })
+    E.style.addEventListener('change', () => { this.gen.style = E.style.value; this._syncStyleUi(); this._syncStatus(); this._restyle() })
+    E.ramp.addEventListener('change', () => { this.gen.ramp = E.ramp.value; this._restyle() })
+    E.interval.addEventListener('change', () => { this.gen.interval = E.interval.value === 'auto' ? 'auto' : Number(E.interval.value); this._restyle() })
     this.root.querySelectorAll('[data-size]').forEach(b => b.addEventListener('click', () => { this.gen.size = Number(b.dataset.size); this.root.querySelectorAll('[data-size]').forEach(x => x.classList.toggle('active', x === b)); E.cell.textContent = `${CELL_FOR[this.gen.size]} m cells`; this._syncGenerateButton() }))
     E.gen.addEventListener('click', () => this.generate())
     E.genCancel.addEventListener('click', () => { if (this._abort) this._abort.abort() })
@@ -309,7 +315,7 @@ export class LidarPanel {
     addEventListener('pointerdown', (e) => { if (!E.suggest.hidden && !E.suggest.contains(e.target) && e.target !== E.search) E.suggest.hidden = true }, true)
     // exaggeration and exports
     E.exag.querySelectorAll('[data-exag]').forEach(b => b.addEventListener('click', () => app.setExaggeration(Number(b.dataset.exag))))
-    E.share.addEventListener('click', () => app._share())
+    E.share.addEventListener('click', () => { if (app._syncUrl) app._syncUrl(); app._share() })   // the link carries the transect, the point and the surfaces
     E.save.addEventListener('click', () => this.saveSession())
     E.open.addEventListener('click', () => E.openFile.click())
     E.openFile.addEventListener('change', () => { const f = E.openFile.files && E.openFile.files[0]; if (f) { f.text().then(t => this.openSession(t)).catch(() => toast('That file could not be read.')); E.openFile.value = '' } })
@@ -330,6 +336,30 @@ export class LidarPanel {
     if (this.mode === 'simple' && this.gen.mode === 'compare' && !this.lidar.patches.B) this.setGenMode('single', false)
     this._renderDock()
     this._touchUrl()
+  }
+  /**
+   * A style, ramp or interval change with a surface on the ground: every patch is rebuilt from its cached grid (no
+   * tiles are fetched), the legend and the status follow. Generate stays for camera moves.
+   */
+  async _restyle() {
+    const P = this.lidar.patches, on = ['A', 'B'].map(s => P[s]).filter(Boolean)
+    if (!on.length || this.gen.busy) return
+    this.gen.busy = true; this.els.gen.disabled = true
+    this._syncStatus(`Redrawing as ${STYLE_NAMES[this.gen.style].toLowerCase()}…`)
+    try {
+      for (const h of on) await this.lidar.buildPatch(h.capture, h.grid, this.gen.style, { slot: h.slot, ramp: this.gen.ramp, interval: this.gen.interval })
+      if (this.lidar.patches.A && this.lidar.patches.B) this.lidar.setCompare(this.lidar.patches.A, this.lidar.patches.B, this.lidar.compare)
+      if (this.heat.result) this._repaintHeat()
+    } catch (e) { console.warn('restyle failed', e); toast(`The surface could not be redrawn: ${e && e.message ? e.message : e}`) }
+    this.gen.busy = false
+    this._syncGenerateButton(); this._syncStatus(); this._renderLegend(); this._placeLabels(); this._touchUrl()
+  }
+  /** A capture change with a surface on the ground: the same square is generated again for the new capture(s). */
+  _regenerate() {
+    const P = this.lidar.patches, h = P.A || P.B
+    if (!h || this.gen.busy) return
+    const b = h.grid.bounds
+    this.generate({ size: h.grid.size, centre: [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2] })
   }
   /** The tab is the active panel tab: the catalogue loads, the keys N and I answer and the hover chip carries the LiDAR line. */
   setActive(on) {
@@ -481,7 +511,9 @@ export class LidarPanel {
     }
     const w = this.viewWidthKm()
     if (w > MAX_VIEW_KM) { E.status.textContent = `Zoom in until the view is under ${MAX_VIEW_KM} km across (now ${Math.round(w)} km).`; return }
-    const ids = this.gen.mode === 'compare' ? [this.gen.a, this.gen.b] : [this.surfaceId]
+    const want = this.gen.mode === 'compare' ? [this.gen.a, this.gen.b] : [this.surfaceId]
+    const ids = want.filter(id => this.byId[id])
+    if (ids.length < want.length) { E.status.textContent = this.gen.mode === 'compare' ? 'Choose captures A and B, then press Generate.' : 'Choose a surface capture, then press Generate.'; return }
     E.status.textContent = `Press Generate to render ${STYLE_NAMES[this.gen.style].toLowerCase()} of ${ids.map(id => this.short(id)).join(' and ')} for this view`
   }
   _progress(el, text, frac) {
@@ -493,7 +525,7 @@ export class LidarPanel {
    * Generate the surface(s) at the view centre: the single capture, or A and B in Compare two. Each capture samples a
    * sizeM square of 1 m tiles at the cell for that size, with "Sampling <label>: <pct>%" progress, then builds a patch.
    */
-  async generate({ captures, size, style } = {}) {
+  async generate({ captures, size, style, centre: at } = {}) {
     if (this.gen.busy) return
     if (!this.lidar.isReady) { try { await this.lidar.ready() } catch (e) { toast('Live LiDAR tiles need an internet connection'); return } }
     if (style) { this.gen.style = style; this._syncStyleUi() }
@@ -501,8 +533,10 @@ export class LidarPanel {
     let ids = captures || (this.gen.mode === 'compare' ? [this.gen.a, this.gen.b] : [this.surfaceId])
     if (ids.length === 2 && ids[0] === ids[1]) { toast('Choose two different captures.'); return }
     for (const id of ids) { const c = this.byId[id]; if (!c || c.available === false) { toast('Extent not available for this capture yet.'); return } }
-    if (this.viewWidthKm() > MAX_VIEW_KM) { toast(`Zoom in until the view is under ${MAX_VIEW_KM} km across`); return }
-    const centre = this._viewCentre(); if (!centre) { toast('Point the camera at the ground first.'); return }
+    if (!at && this.viewWidthKm() > MAX_VIEW_KM) { toast(`Zoom in until the view is under ${MAX_VIEW_KM} km across`); return }
+    const centre = at || this._viewCentre(); if (!centre) { toast('Point the camera at the ground first.'); return }
+    // a 1 m surface stretched 12x reads as a cliff field: the first surface of the tab brings the scene to 3x (the Explorer's range is 1 to 10x)
+    if (!this.lidar.patches.A && !this.lidar.patches.B && this.app.state.exag > 10 && !captures) { this.app.setExaggeration(3); toast('Vertical exaggeration set to 3× for the 1 m surface') }
     const sizeM = this.gen.size, cellM = CELL_FOR[sizeM]
     this.gen.busy = true; this.els.gen.disabled = true; this.els.genCancel.hidden = false
     const ctl = new AbortController(); this._abort = ctl
@@ -557,6 +591,7 @@ export class LidarPanel {
     this.gen.mode = mode === 'compare' ? 'compare' : 'single'
     this.els.genmode.querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.genmode === this.gen.mode))
     this.els.compare.hidden = this.gen.mode !== 'compare'
+    this.root.classList.toggle('ld-compare', this.gen.mode === 'compare')   // the single capture radios step aside for A and B
     this._renderStrip(); this._syncStatus()
     if (syncLabels) this._placeLabels()
   }
@@ -578,8 +613,13 @@ export class LidarPanel {
     E.solid.querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.solid === C.solid))
     E.ghost.value = C.ghost
     E.ghostVal.textContent = `Ghost · ${this.short(ghostId)} over ${this.short(solidId)} · ${C.ghost}%`
-    this._placeLabels(); this._syncStatus()
+    this._placeLabels(); this._syncStatus(); this._touchUrl()
     if (this.heat.result && this.lidar.heatState && this.lidar.heatState.target !== 'quad') this._repaintHeat()
+  }
+  /** The A and B labels hide once the view is so wide that they would pile on each other and the town names. */
+  _syncLabelDistance() {
+    const far = this.viewWidthKm() > 40
+    for (const s of ['A', 'B']) if (this.labels[s]) this.labels[s].element.classList.toggle('far', far)
   }
   /** The two on map labels at the patch corners: "A" tag plus "<label> · solid" or "<label> · ghost 50%" (CSS2D, under the model root). */
   _placeLabels() {
@@ -600,6 +640,7 @@ export class LidarPanel {
       obj.element.classList.toggle('ghost', !solid)
       obj.visible = solid || C.ghost > 0
     }
+    this._syncLabelDistance()
     this.app.viewer.requestRender()
   }
 
@@ -607,7 +648,7 @@ export class LidarPanel {
   /** Legend markup for a patch handle: tint ramp with lo, mid, hi; contour interval line; slope swatch row. */
   _patchLegendHtml(h) {
     const L = h.legend, who = `${this.label(h.capture)} · ${STYLE_NAMES[h.style]} · ${L.cellM} m cells`
-    if (h.style === 'tint') return `<div class="ld-lg"><div class="ld-lg-t">${who}</div><div class="ld-bar" style="background:${css(RAMPS[L.ramp] || RAMPS.terrain)}"></div><div class="ld-bar-labels"><span>${num(L.lo, 1)}</span><span>${num((L.lo + L.hi) / 2, 1)}</span><span>${num(L.hi, 1)}</span></div><div class="ld-lg-n">${num(L.lo, 1)} m · elevation in view · ${num(L.hi, 1)} m</div></div>`
+    if (h.style === 'tint') return `<div class="ld-lg"><div class="ld-lg-t">${who}</div><div class="ld-bar" style="background:${css(RAMPS[L.ramp] || RAMPS.terrain)}"></div><div class="ld-bar-labels"><span>${num(L.lo, 1)} m</span><span>elevation in view</span><span>${num(L.hi, 1)} m</span></div></div>`
     if (h.style === 'contours') { const c = CONTOUR_COLORS[h.slot === 'B' ? 'b' : 'a']; return `<div class="ld-lg"><div class="ld-lg-t">${who}</div><div class="ld-lg-n"><i class="ld-ln" style="background:${rgb(c.line)}"></i>${L.interval} m interval · ${L.lines} lines · <i class="ld-ln idx" style="background:${rgb(c.index)}"></i>index every ${+(L.interval * 5).toFixed(2)} m</div></div>` }
     if (h.style === 'slope') return `<div class="ld-lg"><div class="ld-lg-t">${who}</div><div class="ld-sw">${SLOPE_LABELS.map((lab, i) => `<span><i style="background:${rgb(SLOPE_COLORS[i])}"></i>${lab}</span>`).join('')}</div><div class="ld-lg-n">${SLOPE_LEGEND_NOTE}</div></div>`
     return `<div class="ld-lg"><div class="ld-lg-t">${who}</div><div class="ld-lg-n">${h.style === 'md' ? 'Four light directions (225°, 270°, 315°, 360°) blended; lighter faces the light.' : 'Light from the north west at 45°.'} ${num(L.min, 1)} to ${num(L.max, 1)} m AHD in view.</div></div>`
@@ -638,17 +679,24 @@ export class LidarPanel {
     E.hmThr.step = m === 'rate' ? '0.001' : '0.01'
     E.hmThr.value = String(m === 'rate' ? this.heat.rateThr : m === 'tilt' ? this.heat.tiltThr : this.change.threshold)
     const area = this._heatArea()
-    E.hmArea.textContent = area ? (area.from === 'patch' ? `Area: the ${area.size / 1000} km square of the generated surface.` : `Area: the drawn rectangle, sampled as a ${(area.size / 1000).toFixed(1)} km square around it.`) : 'Generate a surface or draw an area first; the heat map samples every charted capture over it.'
-    E.hmRun.disabled = !area || this.heat.busy
+    const P = this.lidar.patches, hasPatch = !!(P.A || P.B)
+    E.hmArea.textContent = !area ? 'Generate a surface or draw an area first; the heat map samples every charted capture over it.'
+      : area.tooBig ? `Draw a smaller area (under ${MAX_HEAT_M / 1000} km across): this one is ${(area.size / 1000).toFixed(1)} km.`
+      : area.from === 'patch' ? `Area: the ${area.size / 1000} km square of the generated surface.`
+      : `Area: the drawn rectangle, sampled as a ${(area.size / 1000).toFixed(1)} km square around it.${hasPatch ? ' Clear the heat map to use the generated surface instead.' : ''}`
+    E.hmRun.disabled = !area || !!area.tooBig || this.heat.busy
   }
-  /** The square the heat map samples: the generated patch's bounds, else the drawn rectangle's bounding square, else null. */
+  /** The square the heat map samples: the drawn rectangle's bounding square (capped at 8 km), else the generated patch's bounds, else null. */
   _heatArea() {
+    const a = this.heat.area
+    if (a) {
+      const w = (a[2] - a[0]) * 1000, hh = (a[3] - a[1]) * 1000, size = Math.max(200, Math.ceil(Math.max(w, hh) / 100) * 100)
+      const cx = (a[0] + a[2]) / 2, cy = (a[1] + a[3]) / 2, half = size / 2000
+      return { from: 'rect', centre: [cx, cy], size, bounds: [cx - half, cy - half, cx + half, cy + half], tooBig: size > MAX_HEAT_M }
+    }
     const P = this.lidar.patches, h = P.A || P.B
     if (h) { const b = h.grid.bounds; return { from: 'patch', centre: [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2], size: h.grid.size, bounds: b } }
-    const a = this.heat.area; if (!a) return null
-    const w = (a[2] - a[0]) * 1000, hh = (a[3] - a[1]) * 1000, size = Math.max(200, Math.ceil(Math.max(w, hh) / 100) * 100)
-    const cx = (a[0] + a[2]) / 2, cy = (a[1] + a[3]) / 2, half = size / 2000
-    return { from: 'rect', centre: [cx, cy], size, bounds: [cx - half, cy - half, cx + half, cy + half] }
+    return null
   }
   drawHeatArea() {
     this._startDraw('rect', { color: 0x4cc9f0, hint: 'Heat map area: click two corners · Esc to cancel', keep: true, onDone: (pts) => {
@@ -661,6 +709,7 @@ export class LidarPanel {
   async runHeat() {
     if (this.heat.busy) return
     const area = this._heatArea(); if (!area) return
+    if (area.tooBig) { toast(`Draw a smaller area (under ${MAX_HEAT_M / 1000} km across).`); return }
     if (!this.lidar.isReady) { try { await this.lidar.ready() } catch (e) { toast('Live LiDAR tiles need an internet connection'); return } }
     const m = this.heat.metric
     let ids = m === 'pair' ? [this.change.a || this.gen.a, this.change.b || this.gen.b] : this.byDate.filter(c => this.charted.has(c.id) && c.available !== false).map(c => c.id)
@@ -699,7 +748,13 @@ export class LidarPanel {
     R.hideSmall = this.heat.hide
     this.lidar.paintHeat(R, this.heat.opacity)
   }
-  clearHeat() { this.heat.result = null; this.lidar.clearHeat(); this.els.hmResult.hidden = true; this.els.hmClear.hidden = true; if (this.app.panel && this.app.appMode === 'explore') this.app.panel.renderLegend() }
+  clearHeat() {
+    this.heat.result = null; this.lidar.clearHeat(); this.els.hmResult.hidden = true; this.els.hmClear.hidden = true
+    // the drawn rectangle goes with the result, so the next heat map starts from the generated surface or a fresh area
+    if (this.heat.area) { this.heat.area = null; if (!this.transect && !this.app.draw.active && this.measure.tool !== 'distance' && this.measure.tool !== 'area') this.app.draw.clear() }
+    this._syncHeatControls()
+    if (this.app.panel && this.app.appMode === 'explore') this.app.panel.renderLegend()
+  }
   _syncHeatUi() { if (!this.lidar.heatState && this.heat.result && !this.heat.busy) { this.heat.result = null; this.els.hmResult.hidden = true; this.els.hmClear.hidden = true } }
   _renderHeatResult() {
     const R = this.heat.result, E = this.els, S = R.stats, unit = R.unit, tilt = R.metric === 'tilt', rate = R.metric === 'rate'
@@ -724,7 +779,9 @@ export class LidarPanel {
     E.hmTiles.innerHTML = tiles.join('')
     if (!R.places.length) E.hmPlaces.innerHTML = `<div class="hint">${HEAT_EMPTY}</div>`
     else {
-      E.hmPlaces.innerHTML = R.places.map((p, i) => { const [lon, lat] = this._lonLat(p.x, p.y); const ids = p.captures || []; return `<div class="ld-place"><div><b>${signed(p.value, d)} ${unit}</b><small>${lat.toFixed(5)}, ${lon.toFixed(5)} · WGS84 · ${ids.length} captures</small><small>${ids.length === 2 ? `${this.short(ids[0])} → ${this.short(ids[1])}` : `${p.first} → ${p.last}`}</small></div><button type="button" class="chip xs" data-place="${i}">Go</button></div>` }).join('')
+      // the captures with data at the cell (the rate fits through all of them; the pair uses two)
+      const used = (p) => R.count && fin(p.i) && fin(p.j) ? R.count[p.j * R.w + p.i] : (p.captures || []).length
+      E.hmPlaces.innerHTML = R.places.map((p, i) => { const [lon, lat] = this._lonLat(p.x, p.y); const ids = p.captures || []; const n = used(p) || ids.length; return `<div class="ld-place"><div><b>${signed(p.value, d)} ${unit}</b><small>${lat.toFixed(5)}, ${lon.toFixed(5)} · WGS84 · ${n} capture${n === 1 ? '' : 's'}</small><small>${ids.length === 2 ? `${this.short(ids[0])} → ${this.short(ids[1])}` : `${p.first} → ${p.last}`}</small></div><button type="button" class="chip xs" data-place="${i}">Go</button></div>` }).join('')
       E.hmPlaces.querySelectorAll('[data-place]').forEach(b => b.addEventListener('click', () => this.goToPlace(R.places[Number(b.dataset.place)])))
     }
     if (this.app.panel && this.app.appMode === 'explore') this.app.panel.renderLegend()
