@@ -224,7 +224,9 @@ export class BoreCard {
     this._tenure(body.querySelector('[data-tenure]'), a)
     body.querySelector('.bc-actions').addEventListener('click', (e) => { const b = e.target.closest('[data-act]'); if (b) this.action(b.dataset.act) })
     this._chartRow()
-    if (this.series) this.openChart(false)
+    // the owner's chart=0 link opens the card quietly, chart closed (E4-F2); the flag is spent on this card
+    const quiet = this._chartClosed; this._chartClosed = false; this._quiet = quiet
+    if (this.series) { if (!quiet) this.openChart(false) }
     else if (!this.app.boreSeries) this._waitSeries()
     this.app._syncUrlSoon && this.app._syncUrlSoon()
   }
@@ -249,7 +251,8 @@ export class BoreCard {
       if (this.app.boreSeries) {
         clearInterval(this._wait)
         this.series = this.app.boreSeries.series(this.a.RN); this.ms = this.series ? milestones(this.series, TRIGGER_M) : null
-        this._chartRow(); if (this.series) this.openChart(false)
+        this._chartRow(); if (this.series && !this._quiet) this.openChart(false)
+        this._quiet = false
       } else if (Date.now() - t0 > 60000) { clearInterval(this._wait); this._chartRow(true) }
     }, 300)
   }
@@ -405,12 +408,19 @@ export class BoreCard {
   glossaryHtml() { return `<dl class="bc-glossary">${Object.values(GLOSSARY).map(([t, d]) => `<dt>${esc(t)}</dt><dd>${esc(d)}</dd>`).join('')}</dl>` }
   helpStepsHtml() { return `<ol class="bc-helpsteps">${TEXT.help.steps.map(s => `<li>${esc(s)}</li>`).join('')}</ol>` }
   helpAboutHtml() { return `<p>${esc(TEXT.help.about)}</p>` }
-  /** URL: cmp=a,b while the chart compares other bores. */
-  stateForUrl(q) { if (this.isOpen() && this.chart.cmp.length) q.set('cmp', this.chart.cmp.join(',')) }
+  /** URL: cmp=a,b while the chart compares other bores; chart=0 while a bore with a timeseries has its chart closed (the owner's Url.build). */
+  stateForUrl(q) {
+    if (!this.isOpen()) return
+    if (this.chart.cmp.length) q.set('cmp', this.chart.cmp.join(','))
+    if (this.series && !this.chart.open) q.set('chart', '0')
+  }
   applyUrl(q) {
+    if (q.get('chart') === '0') this._chartClosed = true
     const v = q.get('cmp'); if (!v) return
     this._pendingCmp = v.split(',').map(Number).filter(Boolean).slice(0, 3)
   }
+  /** Esc unwinds one layer: an open chart closes first and the card stays; false when there is nothing to unwind here. */
+  escape() { if (this.isOpen() && this.chart.open) { this.closeChart(); return true } return false }
   /** After the bore of a link opens: add the compared bores the link carried (the series load a little after the register). */
   resumeUrl() {
     const list = this._pendingCmp; if (!list || !list.length) return

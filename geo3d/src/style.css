@@ -215,6 +215,9 @@ kbd { font-family: var(--mono); font-size: 11px; background: rgba(255,255,255,0.
   .compass { width: 46px; height: 46px; }
   .panel { top: auto; bottom: calc(76px + var(--safe-bottom)); height: 46vh; }
   .legend { display: none; }
+  /* a heat map keeps its ramp, title and radius on phones (the explorer's legend shows on every device); the other keys stay off */
+  body.heat-on:not(.mode-story) .legend { display: block; left: 14px; right: auto; top: calc(88px + var(--safe-top)); bottom: auto; width: min(240px, 62vw); min-width: 0; padding: 8px 10px; }
+  body.heat-on .legend > .lkey:not(:has(.heat-bar)) { display: none; }
   .section2d { height: 190px; bottom: calc(74px + var(--safe-bottom)); }
   .tour { top: auto; bottom: calc(80px + var(--safe-bottom)); right: 16px; }
 }

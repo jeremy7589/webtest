@@ -71,14 +71,14 @@ export function fmtTrigger(ym) {
   const d = ymDate(ym); if (!d) return 'No short-term (IAA) trigger predicted'
   if (d.far) return 'Trigger timing not available'
   if (d.month === 12) return `5 m trigger predicted by the end of ${d.year}`
-  return `5 m trigger predicted by ${MONTHS[d.month - 1]} ${d.year}`
+  return `5 m trigger predicted by the end of ${MONTHS[d.month - 1].slice(0, 3)} ${d.year}`   // the owner prints the day (31 Mar 2026); the pack keeps the month, and the published dates are quarter ends
 }
 /** LAA_max_display (the owner's fmtMaxDate). */
 export function fmtMaxDate(ym, laa) {
   const d = ymDate(ym); if (!d) return laa > 0 ? 'timing not available' : 'no long-term impact predicted'
   if (d.far) return 'not reached within the modelled period: still slowly increasing at the end of the model run'
   const y = d.year
-  if (y <= 2070) return `around ${MONTHS[d.month - 1]} ${y}`
+  if (y <= 2070) return `around ${MONTHS[d.month - 1].slice(0, 3)} ${y}`   // the owner's short months, as the chart tiles already use
   if (y <= 2100) return `around ${y}`
   if (y <= 2998) return `well after 2100 (the model places the peak around ${y})`
   return 'not reached within the modelled period: still slowly increasing at the end of the model run'
