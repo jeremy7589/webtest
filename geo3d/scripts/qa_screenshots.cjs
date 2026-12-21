@@ -1,13 +1,13 @@
 // Headless QA: load the built app, capture console errors, run interactions, take screenshots.
-const { chromium } = require('/opt/node-tools/node_modules/playwright')
+const { chromium } = require('playwright')
 const fs = require('fs')
-const OUT = process.argv[2] || '/tmp/claude-0/-home-user-webtest/0fe178d8-f3ae-5692-a8bd-1c5535c01f41/scratchpad/shots'
-const URL = process.argv[3] || 'http://127.0.0.1:8787/dist/index.html'
+const OUT = process.argv[2] || 'qa_shots'
+const URL = process.argv[3] || 'http://127.0.0.1:8787/surat3d/index.html'
 const STEPS = (process.argv[4] || 'overview,top,slice,probe,explode,thick,fence,layer10').split(',')
 fs.mkdirSync(OUT, { recursive: true })
 
 ;(async () => {
-  const browser = await chromium.launch({ headless: true, executablePath: '/opt/pw-browsers/chromium-1194/chrome-linux/chrome', args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--enable-webgl', '--no-sandbox'] })
+  const browser = await chromium.launch({ headless: true, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--enable-webgl', '--no-sandbox'] })
   const page = await browser.newPage({ viewport: { width: 1600, height: 1000 }, deviceScaleFactor: 1 })
   const logs = []
   page.on('console', m => { const t = m.type(); if (t === 'error' || t === 'warning') logs.push(`[${t}] ${m.text()}`) })

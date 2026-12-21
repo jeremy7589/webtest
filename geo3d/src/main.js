@@ -1108,7 +1108,7 @@ class App {
       ctx.fillStyle = grad; ctx.fillRect(0, 0, img.width, img.height)
       ctx.drawImage(img, 0, 0)
       const pad = Math.round(img.width * 0.012), fs = Math.max(12, Math.round(img.width * 0.011))
-      const lines = ['Surat Underground · OGIA 2017 Surat CMA geological model and OGIA public data (UWIR 2025)', `GDA94 / MGA zone 55 · elevations m AHD · vertical exaggeration ${this.state.exag}× · ${new Date().toISOString().slice(0, 10)}`]
+      const lines = ['Surat Underground · generalised surfaces derived from the OGIA 2017 Surat CMA geological model, and OGIA public data (UWIR 2025)', `GDA94 / MGA zone 55 · elevations m AHD · vertical exaggeration ${this.state.exag}× · ${new Date().toISOString().slice(0, 10)}`]
       ctx.font = `${fs}px Inter, system-ui, sans-serif`; ctx.textBaseline = 'bottom'
       const w = Math.max(...lines.map(l => ctx.measureText(l).width)) + pad * 2, h = fs * 2.6 + pad
       ctx.fillStyle = 'rgba(5,8,15,0.72)'; ctx.fillRect(img.width - w - pad, img.height - h - pad, w, h)

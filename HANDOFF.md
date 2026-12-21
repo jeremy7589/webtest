@@ -54,7 +54,7 @@ geological model archive.
 
 | Data | What | Source and host | Copy in the app |
 |---|---|---|---|
-| OGIA 2017 Surat CMA geological model | Rev2B 250 m grid, 21 formations, Petrel export of 19 March 2026 (GRDECL) | Raw 7.5 GB archive on the owner's Google Drive, restricted; never commit it | `surat3d/data/lod1k.bin.gz`, `lod2k.bin.gz`, `manifest.json` (1 km and 2 km top and base grids per formation) |
+| Geological surfaces | 21 formation tops and bases, generalised from the OGIA 2017 Surat CMA model: smoothed to a 2 km scale, rounded to 5 m, regular lattice (`geo3d/scripts/generalise.py`) | The source model was supplied by OGIA and is not kept by this project: the raw archive and the detailed grids were removed on 21 December 2026, including from the git history | `surat3d/data/lod1k.bin.gz`, `lod2k.bin.gz`, `manifest.json` (the 1 km pack is an interpolation of the 2 km one) |
 | Surrounding terrain | SRTM elevations around the model | Mapzen Terrarium tiles on AWS (public) | `surat3d/data/context_dem.bin.gz` |
 | Basemaps | Relief and topographic images | Queensland Government ArcGIS services (CC BY 4.0) | `surat3d/data/basemap_relief.jpg`, `basemap_topo.jpg` |
 | CMA boundary, towns, highways, drainage | OGIA basemap layers | OGIA ArcGIS Online, `OGIA_Basemap_WFL1` feature service | `surat3d/data/overlays/overlays.json` |
@@ -89,7 +89,7 @@ attribution in `geo3d/README.md`.
 
 ### Re-running the pipeline
 
-1. Model: `expand.c`, `reduce.py`, `pack.py` (needs the raw archive).
+1. Model: `expand.c`, `reduce.py`, `pack.py` need the raw archive, which this project no longer holds; ask OGIA for the model if the surfaces must be rebuilt, then run `generalise.py` on the detailed 2 km pack before publishing anything.
 2. Overlays: `harvest.py` pages every public feature layer, then
    `python3 -I scripts/pack_overlays.py <harvest dir> ../surat3d/data/overlays` and
    `python3 -I scripts/pack_borets.py <harvest dir> ../surat3d/data/overlays`.
@@ -146,3 +146,8 @@ desktop and on a 390 px phone.
 `docs/handoff/build_log.md` lists every stage with its commit: Stage A (data pack v3, round
 trip, model states), B1 and B2 (LiDAR scene and tab), C1 and C2 (bore search and answer card),
 D (water explorer), E (QA, reviews, fix round 1). `git log` on `main` shows the merges in order.
+
+On 21 December 2026 the git history was rewritten to remove the detailed model grids (the 1 km and 2 km
+packs made straight from the OGIA model), so the commit hashes quoted in `build_log.md` and the review
+reports no longer resolve; the sequence of changes is unchanged. Only the generalised grids exist in the
+repository now, at every point in history.
