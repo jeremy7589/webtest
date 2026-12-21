@@ -72,7 +72,7 @@ export const CHAPTERS = [
     state: S({ overlays: { cma: true, towns: true, rivers: true } }), camera: { preset: 'cover' }, duration: 14,
     cta: [{ label: 'Begin the story', primary: true, action: (app, eng) => eng.next() }, { label: 'Explore freely', action: (app) => app.enterExplore() }],
     explore: { tab: 'layers', focus: [], hint: 'Everything is on. Click a formation to isolate it, or try Cut and Probe.' },
-    source: 'Built from public OGIA data: the 2017 geological model and the layers behind the Surat CMA story map (2025)',
+    source: 'Built from public OGIA data: generalised surfaces derived from the 2017 geological model, and the layers behind the Surat CMA story map (2025)',
   },
   {
     id: 'cma', kicker: 'Chapter 1', title: 'One area, watched independently',
@@ -91,7 +91,7 @@ export const CHAPTERS = [
     state: S({ overlays: { cma: true, towns: true, basins: true } }), camera: { preset: 'overview' }, duration: 20,
     animate: (app) => app.assemble(1800),
     explore: { tab: 'layers', focus: ['layers-surat', 'layers-bowen'], hint: 'Surat only or Bowen only shows each basin by itself.' },
-    source: 'OGIA 2017 geological model (21 units, 250 m grid); Geological Survey of Queensland basin outlines',
+    source: 'Generalised surfaces derived from the OGIA 2017 geological model (21 units, 2 km); Geological Survey of Queensland basin outlines',
   },
   {
     id: 'aquifers', kicker: 'Chapter 3', title: 'Aquifers and aquitards',
@@ -107,7 +107,7 @@ export const CHAPTERS = [
     key: [{ color: '#f4a261', label: 'Walloon Coal Measures (Surat Basin)', shape: 'sq' }, { color: '#e63946', label: 'Bandanna Formation (Bowen Basin)', shape: 'sq' }],
     state: S({ layers: [10, 20], palette: 'coal', explode: 18, overlays: { cma: true, towns: true } }), camera: { preset: 'coal' }, duration: 20,
     explore: { tab: 'layers', focus: ['k10', 'k20'], hint: 'The two coal measures are isolated. Add Hutton or Precipice to see the sandstones around them.' },
-    source: 'OGIA, Surat CMA story map (October 2025); OGIA 2017 geological model',
+    source: 'OGIA, Surat CMA story map (October 2025); generalised surfaces derived from the OGIA 2017 geological model',
   },
   {
     id: 'tenures', kicker: 'Chapter 5', title: 'Who works the ground',

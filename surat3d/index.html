@@ -4,13 +4,13 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Surat Underground · 3D geology of the Surat Cumulative Management Area</title>
-  <meta name="description" content="Explore the 21 formations of the OGIA 2017 regional geological model of the Surat Basin and underlying Bowen Basin in 3D: slice, probe, explode and colour the subsurface." />
+  <meta name="description" content="Explore the 21 formations of the Surat Basin and underlying Bowen Basin in 3D, on generalised surfaces derived from the OGIA 2017 regional geological model: slice, probe, explode and colour the subsurface." />
   <meta name="theme-color" content="#070b14" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=IBM+Plex+Mono:wght@400;500&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23101827'/%3E%3Cpath d='M4 12c6-4 10 2 16-1s8-2 8 0v5c-6 2-10-3-16 0s-8 3-8 1z' fill='%23f2d335'/%3E%3Cpath d='M4 19c6-3 10 2 16-1s8-2 8 0v4H4z' fill='%232bb5b4'/%3E%3Cpath d='M4 23c6-2 10 2 16-1s8-1 8 1v5H4z' fill='%23d9546b'/%3E%3C/svg%3E" />
-  <script type="module" crossorigin src="./assets/index-DiL2AKhu.js"></script>
+  <script type="module" crossorigin src="./assets/index-C9OzNms6.js"></script>
   <link rel="modulepreload" crossorigin href="./assets/rolldown-runtime-XKyaHtl9.js">
   <link rel="modulepreload" crossorigin href="./assets/bvh-T63Y1C9l.js">
   <link rel="modulepreload" crossorigin href="./assets/three-CVGf2kIl.js">
@@ -30,7 +30,7 @@
 
     <header class="brand">
       <div class="brand-title">Surat <em>Underground</em></div>
-      <div class="brand-sub">OGIA 2017 geological model · 21 formations · 250 m grid · MGA zone 55</div>
+      <div class="brand-sub">Generalised from the OGIA 2017 geological model · 21 formations · 2 km surfaces · MGA zone 55</div>
     </header>
 
     <nav class="topbar" aria-label="Actions">
@@ -337,7 +337,7 @@
     <dialog class="modal" id="help" aria-labelledby="help-title">
       <div class="modal-card">
         <h3 id="help-title">Surat Underground</h3>
-        <p>A story and a 3D explorer built on the Office of Groundwater Impact Assessment (OGIA) 2017 regional geological model of the Surat Cumulative Management Area (Rev2B, exported from Petrel; 1836 × 2598 × 21 cells at 250 m, decimated to 1 km and 2 km for the web) and on OGIA's public web layers behind the Surat CMA story map and the Underground Water Impact Report 2025.</p>
+        <p>A story and a 3D explorer built on generalised geological surfaces derived from the Office of Groundwater Impact Assessment (OGIA) 2017 regional geological model of the Surat Cumulative Management Area. The surfaces shown here are smoothed to a 2 km scale and rounded to 5 m for visualisation; they are not the OGIA model and must not be used in place of it and on OGIA's public web layers behind the Surat CMA story map and the Underground Water Impact Report 2025.</p>
         <p><b>Story</b> walks through thirteen chapters; each one sets up a view you can take over at any time with <em>Explore this view</em>. Explore then opens on the tab that chapter uses, with a hint at the top of the panel, and <em>Back to the story</em> (or <kbd>T</kbd>) returns to the same chapter. <b>Explore</b> has the full toolkit: <b>Layers</b> for the formations and the ground surface, <b>Data</b> for OGIA's boundaries, tenures, mines, wells and bores (each well or bore can be drawn as a column to its depth; click any feature for its details), <b>LiDAR</b> for OGIA's eleven 1 m surveys of the Condamine floodplain (a hillshade and change drape on the model, live 1 m surfaces generated where you look, two captures compared with a ghost slider, transects with profiles and change charts, point histories, a heat map of change, measuring and search), <b>View</b> (including <b>Model</b>: solid, ghost or off, so wells and bores read through or without the formations), <b>Cut</b> and <b>Probe</b>. When wells or bores are on, the <b>timeline</b> at the bottom plays the years from 1995 to 2060: wells arrive when they start producing, planned wells as their tenure starts, and water supply bores show the year they pumped. The Wells and bores group also carries OGIA's water data explorer: the two modes (CSG extraction, or everyone else's use) with a <b>Heat map</b> glow on the ground, well name and RN labels once you are within 35 km, and <b>Area statistics</b> for any polygon you draw. Add <code>#rn=</code> and a registered number to the address to open a bore. Add <code>#kiosk=1</code> for a self-running public display that returns to the start after three minutes without input.</p>
         <table class="keys">
           <tr><td>Drag / scroll</td><td>Orbit, zoom (zoom to cursor), right-drag or two fingers to pan</td></tr>
@@ -361,7 +361,7 @@
         <div id="help-about" class="help-about"></div>
         <h4 class="help-h">Glossary</h4>
         <div id="help-glossary"></div>
-        <p class="hint">Data: OGIA (Queensland Government) 2017 Surat CMA geological model, as supplied; OGIA public ArcGIS Online layers (Surat CMA boundary, towns, highways, drainage, basins, petroleum and gas tenure and mining tenure for UWIR 2025, CSG production and plan, water use bore summary, bore register and predicted water levels, snapshot December 2025 to March 2026). Water supply and registered bores are drawn to the aquifer they draw from, as the model places it, not to a surveyed construction depth. Basemap © State of Queensland (Department of Natural Resources and Mines, Manufacturing and Regional and Rural Development), CC BY 4.0. Surrounding terrain: Mapzen/AWS Terrarium tiles (SRTM). Coordinates GDA94 / MGA zone 55, elevations m AHD. Predictions are OGIA model results and may be superseded; check the OGIA Bore Search Tool for the current status of any bore.</p>
+        <p class="hint">Data: generalised surfaces derived from the OGIA (Queensland Government) 2017 Surat CMA geological model (2 km, smoothed, for visualisation only; not the model); OGIA public ArcGIS Online layers (Surat CMA boundary, towns, highways, drainage, basins, petroleum and gas tenure and mining tenure for UWIR 2025, CSG production and plan, water use bore summary, bore register and predicted water levels, snapshot December 2025 to March 2026). Water supply and registered bores are drawn to the aquifer they draw from, as the model places it, not to a surveyed construction depth. Basemap © State of Queensland (Department of Natural Resources and Mines, Manufacturing and Regional and Rural Development), CC BY 4.0. Surrounding terrain: Mapzen/AWS Terrarium tiles (SRTM). Coordinates GDA94 / MGA zone 55, elevations m AHD. Predictions are OGIA model results and may be superseded; check the OGIA Bore Search Tool for the current status of any bore.</p>
         <div class="row gap between"><span class="hint" id="help-stats"></span><button class="chip primary" id="help-close">Close</button></div>
       </div>
     </dialog>
